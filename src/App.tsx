@@ -1,4 +1,5 @@
 import React, { Suspense, useEffect, useState } from 'react';
+import { AnalyticsManager } from './components/AnalyticsManager';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { SiteFooter } from './components/SiteFooter';
 import { SiteHeader } from './components/SiteHeader';
@@ -118,6 +119,7 @@ export default function App({
     <ErrorBoundary>
       <RouterProvider initialUrl={initialUrl} initialBaseUrl={initialBaseUrl} catalog={catalog}>
         <RouteView catalog={catalog} />
+        <AnalyticsManager siteSettings={catalog.siteSettings} />
       </RouterProvider>
     </ErrorBoundary>
   );

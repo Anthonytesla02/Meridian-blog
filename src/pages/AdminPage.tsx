@@ -10,12 +10,16 @@ import {
   LogOut,
   Mail,
   Plus,
+  Settings,
+  ShieldCheck,
   Tags,
   Trash2,
   Users,
 } from 'lucide-react';
 import { formatDisplayDate } from '../components/ArticleCard';
 import { ArticleEditorPanel } from '../components/admin/ArticleEditorPanel';
+import { SeoAuditPanel } from '../components/admin/SeoAuditPanel';
+import { SiteSettingsPanel } from '../components/admin/SiteSettingsPanel';
 import {
   AuthorsManager,
   CategoriesManager,
@@ -34,8 +38,10 @@ import {
   syncAdminProfile,
 } from '../lib/firestoreAdmin';
 import { fetchPublicCatalog } from '../lib/firestorePublic';
-import { AppLink } from '../lib/router';
+import { AppLink, useRouter } from '../lib/router';
+import { SEED_SEO_CONFIG, SEED_SITE_SETTINGS } from '../lib/seedData';
 import { SITE_NAME } from '../lib/seo';
+import { runTechnicalSeoAudit } from '../lib/seoAudit';
 import type {
   Article,
   Author,
@@ -43,13 +49,18 @@ import type {
   ContactMessage,
   MediaAsset,
   NewsletterSubscriber,
+  PublishingCatalog,
   RedirectRule,
+  SeoConfig,
+  SiteSettings,
   Tag,
 } from '../types/publishing';
 
 type AdminTab =
   | 'overview'
   | 'articles'
+  | 'audit'
+  | 'settings'
   | 'categories'
   | 'tags'
   | 'authors'
@@ -68,11 +79,14 @@ export default function AdminPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [editingArticle, setEditingArticle] = useState<Article | null | undefined>(undefined);
 
+  const { baseUrl } = useRouter();
   const [articles, setArticles] = useState<Article[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
   const [authors, setAuthors] = useState<Author[]>([]);
   const [redirects, setRedirects] = useState<RedirectRule[]>([]);
+  const [siteSettings, setSiteSettings] = useState<SiteSettings>(SEED_SITE_SETTINGS);
+  const [seoConfig, setSeoConfig] = useState<SeoConfig>(SEED_SEO_CONFIG);
   const [mediaAssets, setMediaAssets] = useState<MediaAsset[]>([]);
   const [subscribers, setSubscribers] = useState<NewsletterSubscriber[]>([]);
   const [messages, setMessages] = useState<ContactMessage[]>([]);
@@ -112,6 +126,8 @@ export default function AdminPage() {
       setTags(pubCatalog.tags);
       setAuthors(pubCatalog.authors);
       setRedirects(pubCatalog.redirects);
+      if (pubCatalog.siteSettings) setSiteSettings(pubCatalog.siteSettings);
+      if (pubCatalog.seoConfig) setSeoConfig(pubCatalog.seoConfig);
       setMediaAssets(mediaList);
       setSubscribers(inbox.subscribers);
       setMessages(inbox.messages);
@@ -240,9 +256,22 @@ export default function AdminPage() {
   const scheduledCount = articles.filter((a) => a.status === 'scheduled').length;
   const draftCount = articles.filter((a) => a.status === 'draft').length;
 
+  const adminCatalog: PublishingCatalog = {
+    articles,
+    categories,
+    tags,
+    authors,
+    redirects,
+    siteSettings,
+    seoConfig,
+  };
+  const seoAuditSummary = runTechnicalSeoAudit(adminCatalog, baseUrl);
+
   const navItems: Array<{ id: AdminTab; label: string; icon: typeof LayoutDashboard }> = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'articles', label: 'Articles', icon: FileText },
+    { id: 'audit', label: 'SEO Audit', icon: ShieldCheck },
+    { id: 'settings', label: 'Site & Analytics', icon: Settings },
     { id: 'categories', label: 'Categories', icon: FolderOpen },
     { id: 'tags', label: 'Tags', icon: Tags },
     { id: 'authors', label: 'Authors', icon: Users },
@@ -377,8 +406,17 @@ export default function AdminPage() {
               ) : null}
 
               <div className="bg-white border border-[#E5E0D8] p-6">
-                <h2 className="font-serif text-lg font-semibold mb-4">Technical SEO &amp; Indexing Endpoints</h2>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                  <h2 className="font-serif text-lg font-semibold">Technical SEO &amp; Analytics Readiness</h2>
+                  <button
+                    type="button"
+                    onClick={() => setTab('audit')}
+                    className="text-xs font-semibold text-[#9A3412] hover:underline cursor-pointer"
+                  >
+                    Open Full SEO Audit ({seoAuditSummary.score}/100) →
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 text-xs">
                   <div className="p-4 bg-[#FBF9F5] border border-[#E5E0D8]">
                     <p className="font-semibold mb-1">Dynamic XML Sitemap</p>
                     <a href="/sitemap.xml" target="_blank" rel="noopener noreferrer" className="font-mono text-[#9A3412] hover:underline">
@@ -394,6 +432,12 @@ export default function AdminPage() {
                   <div className="p-4 bg-[#FBF9F5] border border-[#E5E0D8]">
                     <p className="font-semibold mb-1">Admin Robots Protection</p>
                     <p className="font-mono text-[#14532D]">noindex, nofollow active</p>
+                  </div>
+                  <div className="p-4 bg-[#FBF9F5] border border-[#E5E0D8]">
+                    <p className="font-semibold mb-1">GA4 / Search Console</p>
+                    <p className="font-mono text-[#57534E]">
+                      {siteSettings.ga4MeasurementId || siteSettings.gtmContainerId || 'Not configured'}
+                    </p>
                   </div>
                 </div>
               </div>
@@ -513,6 +557,30 @@ export default function AdminPage() {
                 </table>
               </div>
             </div>
+          ) : null}
+
+          {editingArticle === undefined && tab === 'audit' ? (
+            <SeoAuditPanel
+              catalog={adminCatalog}
+              baseUrl={baseUrl}
+              onEditArticle={(articleId) => {
+                const found = articles.find((a) => a.id === articleId);
+                if (found) {
+                  setTab('articles');
+                  setEditingArticle(found);
+                }
+              }}
+              onNavigateTab={(targetTab) => setTab(targetTab)}
+            />
+          ) : null}
+
+          {editingArticle === undefined && tab === 'settings' ? (
+            <SiteSettingsPanel
+              siteSettings={siteSettings}
+              seoConfig={seoConfig}
+              authors={authors}
+              onReload={loadAdminData}
+            />
           ) : null}
 
           {editingArticle === undefined && tab === 'categories' ? (

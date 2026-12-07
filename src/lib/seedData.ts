@@ -1,4 +1,13 @@
-import type { Article, Author, Category, PublishingCatalog, RedirectRule, Tag } from '../types/publishing';
+import type {
+  Article,
+  Author,
+  Category,
+  PublishingCatalog,
+  RedirectRule,
+  SeoConfig,
+  SiteSettings,
+  Tag,
+} from '../types/publishing';
 
 const SEED_NOW = '2026-12-05T09:00:00.000Z';
 
@@ -328,10 +337,44 @@ export const SEED_REDIRECTS: RedirectRule[] = [
   },
 ];
 
+export const SEED_SITE_SETTINGS: SiteSettings = {
+  id: 'default',
+  siteName: 'Meridian Review',
+  tagline: 'Independent Journalism on Technology, Policy & Civic Systems',
+  publisherUrl: 'https://meridianreview.org',
+  logoUrl: '/src/assets/images/hero_semiconductor_cleanroom_1796664437994.jpg',
+  defaultAuthorId: 'author-elena-rostova',
+  postsPerPage: 9,
+  ga4MeasurementId: '',
+  gtmContainerId: '',
+  gscVerificationToken: '',
+  consentRequired: true,
+  consentBannerText:
+    'Meridian Review uses privacy-respecting analytics only when enabled to measure readership and improve journalism performance.',
+  updatedAt: SEED_NOW,
+};
+
+export const SEED_SEO_CONFIG: SeoConfig = {
+  id: 'default',
+  titleTemplate: '%s – Meridian Review',
+  defaultTitle: 'Meridian Review – Independent Journalism on Technology, Policy & Civic Systems',
+  defaultDescription:
+    'Reporting and structural analysis on semiconductors, clean energy grids, urban transit, and digital civic infrastructure.',
+  defaultOgImage: '/src/assets/images/hero_semiconductor_cleanroom_1796664437994.jpg',
+  defaultRobots: 'index, follow, max-image-preview:large',
+  twitterHandle: '@meridianreview',
+  enableOrganizationSchema: true,
+  enableWebsiteSchema: true,
+  sitemapChangeFreq: 'weekly',
+  updatedAt: SEED_NOW,
+};
+
 export const SEED_CATALOG: PublishingCatalog = {
   articles: SEED_ARTICLES,
   categories: SEED_CATEGORIES,
   tags: SEED_TAGS,
   authors: SEED_AUTHORS,
   redirects: SEED_REDIRECTS,
+  siteSettings: SEED_SITE_SETTINGS,
+  seoConfig: SEED_SEO_CONFIG,
 };

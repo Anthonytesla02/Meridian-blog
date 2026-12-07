@@ -21,11 +21,13 @@ test('firestore.rules declares match blocks for every collection in firebase-blu
     'match /newsletter_subscribers/{subscriberId}',
     'match /contact_messages/{messageId}',
     'match /admins/{uid}',
+    'match /site_settings/{docId}',
+    'match /seo_config/{docId}',
   ];
   for (const block of expectedCollections) {
     assert.ok(rulesContent.includes(block), `Missing rule block: ${block}`);
   }
-  assert.equal(Object.keys(blueprint.firestore).length, 10);
+  assert.equal(Object.keys(blueprint.firestore).length, 12);
 });
 
 test('firestore.rules enforces email_verified == true and PII isolation', () => {
@@ -34,8 +36,10 @@ test('firestore.rules enforces email_verified == true and PII isolation', () => 
   assert.match(rulesContent, /match \/contact_messages\/\{messageId\}[\s\S]*allow get, list: if isAdmin\(\);/);
 });
 
-test('firestore.rules prevents public draft enumeration and enforces safe URLs', () => {
+test('firestore.rules prevents public draft enumeration and enforces safe URLs and analytics ID regexes', () => {
   assert.match(rulesContent, /allow list: if resource\.data\.status == 'published' \|\| isAdmin\(\);/);
   assert.ok(rulesContent.includes('function isSafeUrl(u)'));
   assert.ok(rulesContent.includes('exists(/databases/$(database)/documents/articles/$(articleId))'));
+  assert.ok(rulesContent.includes('^G-[A-Z0-9]+$'));
+  assert.ok(rulesContent.includes('^GTM-[A-Z0-9]+$'));
 });

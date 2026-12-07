@@ -127,12 +127,44 @@ export interface ContactMessage {
   createdAt: string;
 }
 
+export interface SiteSettings {
+  id: string;
+  siteName: string;
+  tagline: string;
+  publisherUrl: string;
+  logoUrl: string;
+  defaultAuthorId: string;
+  postsPerPage: number;
+  ga4MeasurementId: string;
+  gtmContainerId: string;
+  gscVerificationToken: string;
+  consentRequired: boolean;
+  consentBannerText: string;
+  updatedAt: string;
+}
+
+export interface SeoConfig {
+  id: string;
+  titleTemplate: string;
+  defaultTitle: string;
+  defaultDescription: string;
+  defaultOgImage: string;
+  defaultRobots: string;
+  twitterHandle: string;
+  enableOrganizationSchema: boolean;
+  enableWebsiteSchema: boolean;
+  sitemapChangeFreq: 'hourly' | 'daily' | 'weekly' | 'monthly';
+  updatedAt: string;
+}
+
 export interface PublishingCatalog {
   articles: Article[];
   categories: Category[];
   tags: Tag[];
   authors: Author[];
   redirects: RedirectRule[];
+  siteSettings?: SiteSettings;
+  seoConfig?: SeoConfig;
 }
 
 export interface BreadcrumbItem {
@@ -152,5 +184,6 @@ export interface PageSeoMeta {
   modifiedTime?: string;
   authorName?: string;
   sectionName?: string;
+  gscVerificationToken?: string;
   jsonLd: Record<string, unknown>[];
 }

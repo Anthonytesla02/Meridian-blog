@@ -9,6 +9,7 @@ import {
 } from '../../lib/firestoreAdmin';
 import { buildSlug } from '../../lib/seo';
 import type { Article, ArticleRevision, Author, Category, MediaAsset, Tag } from '../../types/publishing';
+import { AiSeoAssistantPanel } from './AiSeoAssistantPanel';
 import { RichTextEditor } from './RichTextEditor';
 
 interface ArticleEditorPanelProps {
@@ -483,6 +484,29 @@ export function ArticleEditorPanel({
               </label>
             </div>
           </div>
+
+          <AiSeoAssistantPanel
+            title={title}
+            excerpt={excerpt}
+            contentHtml={contentHtml}
+            categoryName={categories.find((c) => c.slug === categorySlug)?.name || ''}
+            featuredImageCaption={featuredImageCaption}
+            featuredImageAlt={featuredImageAlt}
+            otherArticles={allArticles.filter((a) => a.id !== initialArticle?.id)}
+            onApplyHeadline={(val) => {
+              setTitle(val);
+              if (!initialArticle && !slug) setSlug(buildSlug(val));
+            }}
+            onApplyExcerpt={(val) => setExcerpt(val)}
+            onInsertOutlineHtml={(html) => setContentHtml((prev) => `${prev}\n${html}`)}
+            onApplySeoTitle={(val) => setSeoTitle(val)}
+            onApplyMetaDescription={(val) => setSeoDescription(val)}
+            onApplyImageAlt={(val) => setFeaturedImageAlt(val)}
+            onAddInternalLink={(targetSlug, anchorText) => {
+              setInternalLinks((prev) => (prev.includes(targetSlug) ? prev : [...prev, targetSlug].slice(0, 20)));
+              setContentHtml((prev) => `${prev}\n<p>Related reading: <a href="/articles/${targetSlug}">${anchorText}</a>.</p>`);
+            }}
+          />
         </div>
 
         {/* Right Sidebar Metadata, Media, Internal Links & Revisions (4 cols) */}

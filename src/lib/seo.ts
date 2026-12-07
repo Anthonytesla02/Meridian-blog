@@ -6,6 +6,8 @@ import type {
   PageSeoMeta,
   PublishingCatalog,
   RedirectRule,
+  SeoConfig,
+  SiteSettings,
 } from '../types/publishing';
 import { escapeHtml, stripHtmlToText } from './sanitize';
 
@@ -53,26 +55,32 @@ export function matchRedirect(pathname: string, redirects: RedirectRule[]): Redi
   );
 }
 
-export function buildOrganizationJsonLd(baseUrl: string): Record<string, unknown> {
+export function buildOrganizationJsonLd(
+  baseUrl: string,
+  siteSettings?: SiteSettings,
+  seoConfig?: SeoConfig
+): Record<string, unknown> {
+  const logoRel = siteSettings?.logoUrl || DEFAULT_OG_IMAGE;
+  const logoAbs = logoRel.startsWith('http') ? logoRel : `${baseUrl}${logoRel}`;
   return {
     '@context': 'https://schema.org',
     '@type': 'Organization',
-    name: SITE_NAME,
+    name: siteSettings?.siteName || SITE_NAME,
     url: baseUrl,
-    description: SITE_DEFAULT_DESCRIPTION,
+    description: seoConfig?.defaultDescription || SITE_DEFAULT_DESCRIPTION,
     logo: {
       '@type': 'ImageObject',
-      url: `${baseUrl}${DEFAULT_OG_IMAGE}`,
+      url: logoAbs,
     },
     sameAs: ['https://x.com/meridianreview', 'https://www.linkedin.com/company/meridian-review'],
   };
 }
 
-export function buildWebsiteJsonLd(baseUrl: string): Record<string, unknown> {
+export function buildWebsiteJsonLd(baseUrl: string, siteSettings?: SiteSettings): Record<string, unknown> {
   return {
     '@context': 'https://schema.org',
     '@type': 'WebSite',
-    name: SITE_NAME,
+    name: siteSettings?.siteName || SITE_NAME,
     url: baseUrl,
     potentialAction: {
       '@type': 'SearchAction',
@@ -95,10 +103,17 @@ export function buildBreadcrumbJsonLd(items: BreadcrumbItem[], baseUrl: string):
   };
 }
 
-export function buildArticleJsonLd(article: Article, author: Author | undefined, baseUrl: string): Record<string, unknown> {
+export function buildArticleJsonLd(
+  article: Article,
+  author: Author | undefined,
+  baseUrl: string,
+  siteSettings?: SiteSettings
+): Record<string, unknown> {
   const imageUrl = article.featuredImageUrl.startsWith('http')
     ? article.featuredImageUrl
     : `${baseUrl}${article.featuredImageUrl}`;
+  const logoRel = siteSettings?.logoUrl || DEFAULT_OG_IMAGE;
+  const logoAbs = logoRel.startsWith('http') ? logoRel : `${baseUrl}${logoRel}`;
 
   return {
     '@context': 'https://schema.org',
@@ -119,10 +134,10 @@ export function buildArticleJsonLd(article: Article, author: Author | undefined,
     },
     publisher: {
       '@type': 'Organization',
-      name: SITE_NAME,
+      name: siteSettings?.siteName || SITE_NAME,
       logo: {
         '@type': 'ImageObject',
-        url: `${baseUrl}${DEFAULT_OG_IMAGE}`,
+        url: logoAbs,
       },
     },
     articleSection: article.categoryName,
@@ -144,18 +159,38 @@ export function resolvePageSeoMeta(
   const queryString = urlPath.includes('?') ? urlPath.slice(urlPath.indexOf('?')) : '';
   const searchParams = new URLSearchParams(queryString);
 
+  const siteSettings = catalog.siteSettings;
+  const seoConfig = catalog.seoConfig;
+  const siteName = siteSettings?.siteName || SITE_NAME;
+  const defaultDesc = seoConfig?.defaultDescription || SITE_DEFAULT_DESCRIPTION;
+  const defaultOgRel = seoConfig?.defaultOgImage || DEFAULT_OG_IMAGE;
+  const defaultOgAbs = defaultOgRel.startsWith('http') ? defaultOgRel : `${baseUrl}${defaultOgRel}`;
+  const defaultRobots = seoConfig?.defaultRobots || 'index, follow, max-image-preview:large';
+  const gscVerificationToken =
+    siteSettings?.gscVerificationToken && /^[a-zA-Z0-9_-]+$/.test(siteSettings.gscVerificationToken)
+      ? siteSettings.gscVerificationToken
+      : undefined;
+
   if (pathname === '/') {
+    const homeJsonLd: Record<string, unknown>[] = [];
+    if (seoConfig?.enableOrganizationSchema !== false) {
+      homeJsonLd.push(buildOrganizationJsonLd(baseUrl, siteSettings, seoConfig));
+    }
+    if (seoConfig?.enableWebsiteSchema !== false) {
+      homeJsonLd.push(buildWebsiteJsonLd(baseUrl, siteSettings));
+    }
     return {
       statusCode: 200,
       meta: {
-        title: `${SITE_NAME} – ${SITE_TAGLINE}`,
-        description: SITE_DEFAULT_DESCRIPTION,
+        title: seoConfig?.defaultTitle || `${siteName} – ${siteSettings?.tagline || SITE_TAGLINE}`,
+        description: defaultDesc,
         canonicalUrl: `${baseUrl}/`,
-        robots: 'index, follow, max-image-preview:large',
+        robots: defaultRobots,
         ogType: 'website',
-        ogImage: `${baseUrl}${DEFAULT_OG_IMAGE}`,
-        ogImageAlt: 'Meridian Review lead editorial feature',
-        jsonLd: [buildOrganizationJsonLd(baseUrl), buildWebsiteJsonLd(baseUrl)],
+        ogImage: defaultOgAbs,
+        ogImageAlt: `${siteName} lead editorial feature`,
+        gscVerificationToken,
+        jsonLd: homeJsonLd,
       },
     };
   }
@@ -164,22 +199,23 @@ export function resolvePageSeoMeta(
     const slug = pathname.replace('/category/', '');
     const category = catalog.categories.find((c) => c.slug === slug);
     if (!category) {
-      return notFoundMeta(pathname, baseUrl);
+      return notFoundMeta(pathname, baseUrl, siteName);
     }
     const pageNum = Math.max(1, Number(searchParams.get('page') || '1') || 1);
     const canonical = pageNum > 1 ? `${baseUrl}/category/${category.slug}?page=${pageNum}` : `${baseUrl}/category/${category.slug}`;
     return {
       statusCode: 200,
       meta: {
-        title: `${category.seoTitle || category.name} – ${SITE_NAME}`,
+        title: `${category.seoTitle || category.name} – ${siteName}`,
         description: category.seoDescription || category.description,
         canonicalUrl: canonical,
-        robots: 'index, follow, max-image-preview:large',
+        robots: defaultRobots,
         ogType: 'website',
-        ogImage: `${baseUrl}${DEFAULT_OG_IMAGE}`,
-        ogImageAlt: `${category.name} coverage at ${SITE_NAME}`,
+        ogImage: defaultOgAbs,
+        ogImageAlt: `${category.name} coverage at ${siteName}`,
+        gscVerificationToken,
         jsonLd: [
-          buildOrganizationJsonLd(baseUrl),
+          buildOrganizationJsonLd(baseUrl, siteSettings, seoConfig),
           buildBreadcrumbJsonLd(
             [
               { name: 'Home', path: '/' },
@@ -196,7 +232,7 @@ export function resolvePageSeoMeta(
     const slug = pathname.replace('/articles/', '');
     const article = catalog.articles.find((a) => a.slug === slug && isArticlePubliclyVisible(a));
     if (!article) {
-      return notFoundMeta(pathname, baseUrl);
+      return notFoundMeta(pathname, baseUrl, siteName);
     }
     const author = catalog.authors.find((au) => au.id === article.authorId || au.slug === article.authorSlug);
     const canonicalUrl = article.canonicalUrl && article.canonicalUrl.startsWith('http')
@@ -204,15 +240,15 @@ export function resolvePageSeoMeta(
       : `${baseUrl}/articles/${article.slug}`;
     const ogImage = article.featuredImageUrl.startsWith('http')
       ? article.featuredImageUrl
-      : `${baseUrl}${article.featuredImageUrl || DEFAULT_OG_IMAGE}`;
+      : `${baseUrl}${article.featuredImageUrl || defaultOgRel}`;
 
     return {
       statusCode: 200,
       meta: {
-        title: `${article.seoTitle || article.title} – ${SITE_NAME}`,
+        title: `${article.seoTitle || article.title} – ${siteName}`,
         description: article.seoDescription || article.excerpt,
         canonicalUrl,
-        robots: article.noIndex ? 'noindex, nofollow' : 'index, follow, max-image-preview:large',
+        robots: article.noIndex ? 'noindex, nofollow' : defaultRobots,
         ogType: 'article',
         ogImage,
         ogImageAlt: article.featuredImageAlt || article.title,
@@ -220,8 +256,9 @@ export function resolvePageSeoMeta(
         modifiedTime: article.updatedAt,
         authorName: article.authorName,
         sectionName: article.categoryName,
+        gscVerificationToken,
         jsonLd: [
-          buildArticleJsonLd(article, author, baseUrl),
+          buildArticleJsonLd(article, author, baseUrl, siteSettings),
           buildBreadcrumbJsonLd(
             [
               { name: 'Home', path: '/' },
@@ -239,19 +276,20 @@ export function resolvePageSeoMeta(
     const slug = pathname.replace('/author/', '');
     const author = catalog.authors.find((a) => a.slug === slug);
     if (!author) {
-      return notFoundMeta(pathname, baseUrl);
+      return notFoundMeta(pathname, baseUrl, siteName);
     }
     const ogImage = author.avatarUrl.startsWith('http') ? author.avatarUrl : `${baseUrl}${author.avatarUrl}`;
     return {
       statusCode: 200,
       meta: {
-        title: `${author.name}, ${author.role} – ${SITE_NAME}`,
+        title: `${author.name}, ${author.role} – ${siteName}`,
         description: author.bio.slice(0, 158),
         canonicalUrl: `${baseUrl}/author/${author.slug}`,
         robots: 'index, follow',
         ogType: 'profile',
         ogImage,
         ogImageAlt: author.avatarAlt || author.name,
+        gscVerificationToken,
         jsonLd: [
           {
             '@context': 'https://schema.org',
@@ -278,13 +316,14 @@ export function resolvePageSeoMeta(
     return {
       statusCode: 200,
       meta: {
-        title: q ? `Search results for "${q}" – ${SITE_NAME}` : `Search the Archive – ${SITE_NAME}`,
-        description: `Search investigative reporting, policy briefs, and technology dispatches across ${SITE_NAME}.`,
+        title: q ? `Search results for "${q}" – ${siteName}` : `Search the Archive – ${siteName}`,
+        description: `Search investigative reporting, policy briefs, and technology dispatches across ${siteName}.`,
         canonicalUrl: `${baseUrl}/search`,
         robots: q ? 'noindex, follow' : 'index, follow',
         ogType: 'website',
-        ogImage: `${baseUrl}${DEFAULT_OG_IMAGE}`,
-        ogImageAlt: `${SITE_NAME} archive search`,
+        ogImage: defaultOgAbs,
+        ogImageAlt: `${siteName} archive search`,
+        gscVerificationToken,
         jsonLd: [
           buildBreadcrumbJsonLd(
             [
@@ -300,24 +339,24 @@ export function resolvePageSeoMeta(
 
   const staticPages: Record<string, { title: string; description: string }> = {
     '/about': {
-      title: `About ${SITE_NAME} – Editorial Mission & Newsroom`,
-      description: `Learn about ${SITE_NAME}'s independent reporting standards, newsroom masthead, and public-interest coverage.`,
+      title: `About ${siteName} – Editorial Mission & Newsroom`,
+      description: `Learn about ${siteName}'s independent reporting standards, newsroom masthead, and public-interest coverage.`,
     },
     '/contact': {
-      title: `Contact the Newsroom – ${SITE_NAME}`,
-      description: `Reach ${SITE_NAME} editors for story tips, corrections, syndication inquiries, and newsletter support.`,
+      title: `Contact the Newsroom – ${siteName}`,
+      description: `Reach ${siteName} editors for story tips, corrections, syndication inquiries, and newsletter support.`,
     },
     '/editorial-policy': {
-      title: `Editorial Policy & Corrections Standards – ${SITE_NAME}`,
-      description: `Read ${SITE_NAME}'s strict standards on source verification, editorial independence, conflicts of interest, and corrections.`,
+      title: `Editorial Policy & Corrections Standards – ${siteName}`,
+      description: `Read ${siteName}'s strict standards on source verification, editorial independence, conflicts of interest, and corrections.`,
     },
     '/privacy-policy': {
-      title: `Privacy Policy – ${SITE_NAME}`,
-      description: `How ${SITE_NAME} collects, protects, and limits reader data across newsletter subscriptions and editorial inquiries.`,
+      title: `Privacy Policy – ${siteName}`,
+      description: `How ${siteName} collects, protects, and limits reader data across newsletter subscriptions and editorial inquiries.`,
     },
     '/terms': {
-      title: `Terms and Conditions – ${SITE_NAME}`,
-      description: `Terms of access, copyright licensing, and acceptable use governing ${SITE_NAME}.`,
+      title: `Terms and Conditions – ${siteName}`,
+      description: `Terms of access, copyright licensing, and acceptable use governing ${siteName}.`,
     },
   };
 
@@ -331,10 +370,11 @@ export function resolvePageSeoMeta(
         canonicalUrl: `${baseUrl}${pathname}`,
         robots: 'index, follow',
         ogType: 'website',
-        ogImage: `${baseUrl}${DEFAULT_OG_IMAGE}`,
-        ogImageAlt: `${SITE_NAME}`,
+        ogImage: defaultOgAbs,
+        ogImageAlt: siteName,
+        gscVerificationToken,
         jsonLd: [
-          buildOrganizationJsonLd(baseUrl),
+          buildOrganizationJsonLd(baseUrl, siteSettings, seoConfig),
           buildBreadcrumbJsonLd(
             [
               { name: 'Home', path: '/' },
@@ -351,32 +391,32 @@ export function resolvePageSeoMeta(
     return {
       statusCode: 200,
       meta: {
-        title: `Editorial Admin Studio – ${SITE_NAME}`,
-        description: `Private editorial management console for ${SITE_NAME}.`,
+        title: `Editorial Admin Studio – ${siteName}`,
+        description: `Private editorial management console for ${siteName}.`,
         canonicalUrl: `${baseUrl}/admin`,
         robots: 'noindex, nofollow, noarchive',
         ogType: 'website',
-        ogImage: `${baseUrl}${DEFAULT_OG_IMAGE}`,
-        ogImageAlt: `${SITE_NAME} Admin`,
+        ogImage: defaultOgAbs,
+        ogImageAlt: `${siteName} Admin`,
         jsonLd: [],
       },
     };
   }
 
-  return notFoundMeta(pathname, baseUrl);
+  return notFoundMeta(pathname, baseUrl, siteName);
 }
 
-function notFoundMeta(pathname: string, baseUrl: string): { meta: PageSeoMeta; statusCode: number } {
+function notFoundMeta(pathname: string, baseUrl: string, siteName: string = SITE_NAME): { meta: PageSeoMeta; statusCode: number } {
   return {
     statusCode: 404,
     meta: {
-      title: `Page Not Found (404) – ${SITE_NAME}`,
-      description: `The requested page at ${pathname} could not be found on ${SITE_NAME}.`,
+      title: `Page Not Found (404) – ${siteName}`,
+      description: `The requested page at ${pathname} could not be found on ${siteName}.`,
       canonicalUrl: `${baseUrl}${pathname}`,
       robots: 'noindex, follow',
       ogType: 'website',
       ogImage: `${baseUrl}${DEFAULT_OG_IMAGE}`,
-      ogImageAlt: `${SITE_NAME}`,
+      ogImageAlt: siteName,
       jsonLd: [],
     },
   };
@@ -410,10 +450,16 @@ export function renderHeadTagsHtml(meta: PageSeoMeta): string {
           .join('\n    ')
       : '';
 
+  const gscTag =
+    meta.gscVerificationToken && /^[a-zA-Z0-9_-]+$/.test(meta.gscVerificationToken)
+      ? `<meta name="google-site-verification" content="${escapeHtml(meta.gscVerificationToken)}" />`
+      : '';
+
   return [
     `<title>${escapeHtml(meta.title)}</title>`,
     `<meta name="description" content="${escapeHtml(meta.description)}" />`,
     `<meta name="robots" content="${escapeHtml(meta.robots)}" />`,
+    gscTag,
     `<link rel="canonical" href="${escapeHtml(meta.canonicalUrl)}" />`,
     `<meta property="og:site_name" content="${escapeHtml(SITE_NAME)}" />`,
     `<meta property="og:type" content="${escapeHtml(meta.ogType)}" />`,
@@ -447,7 +493,8 @@ export function buildXmlSitemap(
   categories: Category[],
   authors: Author[],
   baseUrl: string,
-  nowIso: string = new Date().toISOString()
+  nowIso: string = new Date().toISOString(),
+  defaultChangeFreq: string = 'weekly'
 ): string {
   const urls: Array<{ loc: string; lastmod?: string; changefreq: string; priority: string }> = [
     { loc: `${baseUrl}/`, lastmod: nowIso.slice(0, 10), changefreq: 'daily', priority: '1.0' },
@@ -487,7 +534,7 @@ export function buildXmlSitemap(
     urls.push({
       loc,
       lastmod: (article.updatedAt || article.publishedAt || nowIso).slice(0, 10),
-      changefreq: 'weekly',
+      changefreq: defaultChangeFreq,
       priority: article.featured ? '0.9' : '0.8',
     });
   }
@@ -495,7 +542,7 @@ export function buildXmlSitemap(
   const body = urls
     .map((entry) => {
       const lastmodTag = entry.lastmod ? `<lastmod>${escapeXml(entry.lastmod)}</lastmod>` : '';
-      return `  <url><loc>${escapeXml(entry.loc)}</loc>${lastmodTag}<changefreq>${entry.changefreq}</changefreq><priority>${entry.priority}</priority></url>`;
+      return `  <url><loc>${escapeXml(entry.loc)}</loc>${lastmodTag}<changefreq>${escapeXml(entry.changefreq)}</changefreq><priority>${entry.priority}</priority></url>`;
     })
     .join('\n');
 

@@ -116,3 +116,16 @@ test('matchRedirect resolves active 301 rules cleanly', () => {
   assert.equal(hit.targetPath, '/category/technology');
   assert.equal(hit.statusCode, 301);
 });
+
+test('renderHeadTagsHtml emits google-site-verification meta when configured on siteSettings', () => {
+  const customCatalog = {
+    ...SEED_CATALOG,
+    siteSettings: {
+      ...SEED_CATALOG.siteSettings!,
+      gscVerificationToken: 'verify-token-abc123',
+    },
+  };
+  const { meta } = resolvePageSeoMeta('/', customCatalog, 'https://meridianreview.org');
+  const html = renderHeadTagsHtml(meta);
+  assert.ok(html.includes('<meta name="google-site-verification" content="verify-token-abc123" />'));
+});

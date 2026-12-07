@@ -73,6 +73,14 @@ export function RouterProvider({
     updateMeta('meta[property="og:url"]', 'property', 'og:url', meta.canonicalUrl);
     updateMeta('meta[name="twitter:title"]', 'name', 'twitter:title', meta.title);
     updateMeta('meta[name="twitter:description"]', 'name', 'twitter:description', meta.description);
+    if (meta.gscVerificationToken) {
+      updateMeta(
+        'meta[name="google-site-verification"]',
+        'name',
+        'google-site-verification',
+        meta.gscVerificationToken
+      );
+    }
 
     let canonical = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
     if (!canonical) {

@@ -208,6 +208,68 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["email", "displayName", "role", "createdAt"]
+    },
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Global site identity, analytics IDs, and privacy consent configuration.",
+      "type": "object",
+      "properties": {
+        "siteName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "tagline": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "publisherUrl": { "type": "string", "maxLength": 1000 },
+        "logoUrl": { "type": "string", "maxLength": 1000 },
+        "defaultAuthorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "postsPerPage": { "type": "number" },
+        "ga4MeasurementId": { "type": "string", "maxLength": 32 },
+        "gtmContainerId": { "type": "string", "maxLength": 32 },
+        "gscVerificationToken": { "type": "string", "maxLength": 128 },
+        "consentRequired": { "type": "boolean" },
+        "consentBannerText": { "type": "string", "minLength": 10, "maxLength": 400 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "siteName",
+        "tagline",
+        "publisherUrl",
+        "logoUrl",
+        "defaultAuthorId",
+        "postsPerPage",
+        "ga4MeasurementId",
+        "gtmContainerId",
+        "gscVerificationToken",
+        "consentRequired",
+        "consentBannerText",
+        "updatedAt"
+      ]
+    },
+    "SeoConfig": {
+      "title": "SeoConfig",
+      "description": "Default metadata templates, indexing rules, and structured data switches.",
+      "type": "object",
+      "properties": {
+        "titleTemplate": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "defaultTitle": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "defaultDescription": { "type": "string", "minLength": 10, "maxLength": 300 },
+        "defaultOgImage": { "type": "string", "maxLength": 1000 },
+        "defaultRobots": { "type": "string", "minLength": 5, "maxLength": 80 },
+        "twitterHandle": { "type": "string", "maxLength": 60 },
+        "enableOrganizationSchema": { "type": "boolean" },
+        "enableWebsiteSchema": { "type": "boolean" },
+        "sitemapChangeFreq": { "type": "string", "enum": ["hourly", "daily", "weekly", "monthly"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "titleTemplate",
+        "defaultTitle",
+        "defaultDescription",
+        "defaultOgImage",
+        "defaultRobots",
+        "twitterHandle",
+        "enableOrganizationSchema",
+        "enableWebsiteSchema",
+        "sitemapChangeFreq",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -250,6 +312,14 @@
     "/admins/{uid}": {
       "schema": { "$ref": "#/entities/AdminUser" },
       "description": "Authorized editorial administrators."
+    },
+    "/site_settings/{docId}": {
+      "schema": { "$ref": "#/entities/SiteSettings" },
+      "description": "Global site settings and analytics/consent configuration."
+    },
+    "/seo_config/{docId}": {
+      "schema": { "$ref": "#/entities/SeoConfig" },
+      "description": "Default SEO templates, indexing directives, and schema toggles."
     }
   }
 }

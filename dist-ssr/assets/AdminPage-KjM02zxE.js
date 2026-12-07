@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { onAuthStateChanged } from "firebase/auth";
-import { ArrowLeft, Bold, Code, FileText, FolderOpen, Heading2, Heading3, History, Image as Image$1, Italic, LayoutDashboard, Link, List, ListOrdered, LogOut, Mail, Plus, Quote, RotateCcw, Tags, Trash2, Upload, Users } from "lucide-react";
-import { a as db, c as signInWithGoogleAdmin, d as SITE_NAME, f as buildSlug, i as OperationType, l as signOutAdmin, m as sanitizeEditorialHtml, n as fetchPublicCatalog, o as getClientAuth, p as calculateReadingTime, r as SEED_CATALOG, s as handleFirestoreError, t as formatDisplayDate, u as AppLink } from "../entry-server.js";
+import { AlertTriangle, ArrowLeft, Bold, CheckCircle2, Code, ExternalLink, FileText, FolderOpen, Heading2, Heading3, History, Image as Image$1, Italic, LayoutDashboard, Link, List, ListOrdered, LogOut, Mail, Plus, Quote, RefreshCw, RotateCcw, Settings, ShieldAlert, ShieldCheck, Sparkles, Tags, Trash2, Upload, Users } from "lucide-react";
+import { _ as calculateReadingTime, a as SEED_SITE_SETTINGS, b as resolvePageSeoMeta, c as getClientAuth, d as signOutAdmin, f as AppLink, g as buildXmlSitemap, h as buildSlug, i as SEED_SEO_CONFIG, l as handleFirestoreError, m as SITE_NAME, n as fetchPublicCatalog, o as OperationType, p as useRouter, r as SEED_CATALOG, s as db, t as formatDisplayDate, u as signInWithGoogleAdmin, v as isArticlePubliclyVisible, x as sanitizeEditorialHtml, y as normalizePathname } from "../entry-server.js";
 import { Timestamp, collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, writeBatch } from "firebase/firestore";
 import { jsx, jsxs } from "react/jsx-runtime";
 // src/lib/firestoreAdmin.ts
@@ -447,12 +447,549 @@ async function publishStarterCatalogToFirestore(user) {
 		createdAt: serverTimestamp(),
 		updatedAt: serverTimestamp()
 	});
+	batch.set(doc(db, "site_settings", "default"), {
+		siteName: SEED_SITE_SETTINGS.siteName,
+		tagline: SEED_SITE_SETTINGS.tagline,
+		publisherUrl: SEED_SITE_SETTINGS.publisherUrl,
+		logoUrl: SEED_SITE_SETTINGS.logoUrl,
+		defaultAuthorId: SEED_SITE_SETTINGS.defaultAuthorId,
+		postsPerPage: SEED_SITE_SETTINGS.postsPerPage,
+		ga4MeasurementId: SEED_SITE_SETTINGS.ga4MeasurementId,
+		gtmContainerId: SEED_SITE_SETTINGS.gtmContainerId,
+		gscVerificationToken: SEED_SITE_SETTINGS.gscVerificationToken,
+		consentRequired: SEED_SITE_SETTINGS.consentRequired,
+		consentBannerText: SEED_SITE_SETTINGS.consentBannerText,
+		updatedAt: serverTimestamp()
+	});
+	batch.set(doc(db, "seo_config", "default"), {
+		titleTemplate: SEED_SEO_CONFIG.titleTemplate,
+		defaultTitle: SEED_SEO_CONFIG.defaultTitle,
+		defaultDescription: SEED_SEO_CONFIG.defaultDescription,
+		defaultOgImage: SEED_SEO_CONFIG.defaultOgImage,
+		defaultRobots: SEED_SEO_CONFIG.defaultRobots,
+		twitterHandle: SEED_SEO_CONFIG.twitterHandle,
+		enableOrganizationSchema: SEED_SEO_CONFIG.enableOrganizationSchema,
+		enableWebsiteSchema: SEED_SEO_CONFIG.enableWebsiteSchema,
+		sitemapChangeFreq: SEED_SEO_CONFIG.sitemapChangeFreq,
+		updatedAt: serverTimestamp()
+	});
 	try {
 		await batch.commit();
 		await invalidateServerCache();
 	} catch (error) {
 		handleFirestoreError(error, OperationType.WRITE, "starter-catalog-batch");
 	}
+}
+async function saveSiteSettings(input) {
+	const ga4 = input.ga4MeasurementId.trim().toUpperCase();
+	const gtm = input.gtmContainerId.trim().toUpperCase();
+	const gsc = input.gscVerificationToken.trim();
+	if (ga4 && !/^G-[A-Z0-9]+$/.test(ga4)) throw new Error("GA4 Measurement ID must match format G-XXXXXXXXXX.");
+	if (gtm && !/^GTM-[A-Z0-9]+$/.test(gtm)) throw new Error("GTM Container ID must match format GTM-XXXXXXX.");
+	if (gsc && !/^[a-zA-Z0-9_-]+$/.test(gsc)) throw new Error("Google Search Console verification token may only contain letters, numbers, hyphens, and underscores.");
+	try {
+		await setDoc(doc(db, "site_settings", "default"), {
+			siteName: input.siteName.trim().slice(0, 100),
+			tagline: input.tagline.trim().slice(0, 200),
+			publisherUrl: input.publisherUrl.trim().slice(0, 1e3),
+			logoUrl: input.logoUrl.trim().slice(0, 1e3),
+			defaultAuthorId: input.defaultAuthorId.trim(),
+			postsPerPage: Math.min(50, Math.max(3, Number(input.postsPerPage) || 9)),
+			ga4MeasurementId: ga4.slice(0, 32),
+			gtmContainerId: gtm.slice(0, 32),
+			gscVerificationToken: gsc.slice(0, 128),
+			consentRequired: Boolean(input.consentRequired),
+			consentBannerText: input.consentBannerText.trim().slice(0, 400),
+			updatedAt: serverTimestamp()
+		});
+		await invalidateServerCache();
+	} catch (error) {
+		handleFirestoreError(error, OperationType.WRITE, "site_settings/default");
+	}
+}
+async function saveSeoConfig(input) {
+	try {
+		await setDoc(doc(db, "seo_config", "default"), {
+			titleTemplate: input.titleTemplate.trim().slice(0, 120),
+			defaultTitle: input.defaultTitle.trim().slice(0, 140),
+			defaultDescription: input.defaultDescription.trim().slice(0, 300),
+			defaultOgImage: input.defaultOgImage.trim().slice(0, 1e3),
+			defaultRobots: input.defaultRobots.trim().slice(0, 80),
+			twitterHandle: input.twitterHandle.trim().slice(0, 60),
+			enableOrganizationSchema: Boolean(input.enableOrganizationSchema),
+			enableWebsiteSchema: Boolean(input.enableWebsiteSchema),
+			sitemapChangeFreq: input.sitemapChangeFreq,
+			updatedAt: serverTimestamp()
+		});
+		await invalidateServerCache();
+	} catch (error) {
+		handleFirestoreError(error, OperationType.WRITE, "seo_config/default");
+	}
+}
+// src/components/admin/AiSeoAssistantPanel.tsx
+function AiSeoAssistantPanel({ title, excerpt, contentHtml, categoryName, featuredImageCaption, featuredImageAlt, otherArticles, onApplyHeadline, onApplyExcerpt, onInsertOutlineHtml, onApplySeoTitle, onApplyMetaDescription, onApplyImageAlt, onAddInternalLink }) {
+	const [topicInput, setTopicInput] = useState("");
+	const [activeMode, setActiveMode] = useState(null);
+	const [loading, setLoading] = useState(false);
+	const [errorMsg, setErrorMsg] = useState("");
+	const [outlineData, setOutlineData] = useState(null);
+	const [keywordsData, setKeywordsData] = useState(null);
+	const [optimizeData, setOptimizeData] = useState(null);
+	const runAssist = async (mode) => {
+		const queryTopic = topicInput.trim() || title.trim();
+		if (queryTopic.length < 3) {
+			setErrorMsg("Enter a working headline or topic (at least 3 characters) first.");
+			return;
+		}
+		setLoading(true);
+		setActiveMode(mode);
+		setErrorMsg("");
+		try {
+			const token = await getClientAuth().currentUser?.getIdToken();
+			if (!token) throw new Error("Editorial session token unavailable. Please re-authenticate.");
+			const resp = await fetch("/api/ai/seo-assist", {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					Authorization: `Bearer ${token}`
+				},
+				body: JSON.stringify({
+					mode,
+					topicOrTitle: queryTopic,
+					excerpt,
+					contentHtml,
+					categoryName,
+					featuredImageCaption,
+					currentImageAlt: featuredImageAlt,
+					existingArticles: otherArticles.slice(0, 30).map((a) => ({
+						slug: a.slug,
+						title: a.title,
+						categoryName: a.categoryName,
+						excerpt: a.excerpt
+					}))
+				})
+			});
+			const json = await resp.json();
+			if (!resp.ok) throw new Error(json.error || "AI SEO Assistant request failed.");
+			if (mode === "outline") setOutlineData(json.result);
+			if (mode === "keywords") setKeywordsData(json.result);
+			if (mode === "optimize_seo") setOptimizeData(json.result);
+		} catch (err) {
+			setErrorMsg(err instanceof Error ? err.message : "Unable to reach AI SEO Assistant.");
+		} finally {
+			setLoading(false);
+		}
+	};
+	return /* @__PURE__ */ jsxs("section", {
+		"aria-label": "AI Writing and SEO Assistant",
+		className: "bg-white border border-[#E5E0D8] p-6 space-y-5",
+		children: [
+			/* @__PURE__ */ jsx("div", {
+				className: "flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[#E5E0D8]",
+				children: /* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsxs("h3", {
+					className: "font-serif text-lg font-semibold text-[#141413] inline-flex items-center gap-2",
+					children: [/* @__PURE__ */ jsx(Sparkles, {
+						className: "w-4 h-4 text-[#9A3412]",
+						"aria-hidden": "true"
+					}), "AI Writing & SEO Assistant"]
+				}), /* @__PURE__ */ jsx("p", {
+					className: "text-xs text-[#57534E] mt-0.5",
+					children: "Suggestions are generated for human editorial review and never auto-published. Verify all facts from primary records."
+				})] })
+			}),
+			/* @__PURE__ */ jsxs("div", {
+				className: "space-y-3",
+				children: [/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("label", {
+					htmlFor: "ai-topic-input",
+					className: "block text-xs font-semibold uppercase tracking-wider text-[#57534E] mb-1",
+					children: "Topic or Working Angle (defaults to Headline)"
+				}), /* @__PURE__ */ jsx("input", {
+					id: "ai-topic-input",
+					type: "text",
+					value: topicInput,
+					onChange: (e) => setTopicInput(e.target.value),
+					placeholder: title || "e.g., Municipal heat-pump district grids in Northern Europe",
+					className: "w-full px-3 py-2 text-xs border border-[#D6CEBE] bg-[#FBF9F5]"
+				})] }), /* @__PURE__ */ jsxs("div", {
+					className: "flex flex-wrap gap-2",
+					children: [
+						/* @__PURE__ */ jsx("button", {
+							type: "button",
+							disabled: loading,
+							onClick: () => runAssist("outline"),
+							className: "px-3.5 py-2 text-xs font-semibold border border-[#141413] bg-white text-[#141413] hover:bg-[#F5F1E9] disabled:opacity-60 cursor-pointer",
+							children: loading && activeMode === "outline" ? "Generating Outline..." : "Generate Outline"
+						}),
+						/* @__PURE__ */ jsx("button", {
+							type: "button",
+							disabled: loading,
+							onClick: () => runAssist("keywords"),
+							className: "px-3.5 py-2 text-xs font-semibold border border-[#141413] bg-white text-[#141413] hover:bg-[#F5F1E9] disabled:opacity-60 cursor-pointer",
+							children: loading && activeMode === "keywords" ? "Analyzing Intent..." : "Keyword & Intent Analysis"
+						}),
+						/* @__PURE__ */ jsx("button", {
+							type: "button",
+							disabled: loading,
+							onClick: () => runAssist("optimize_seo"),
+							className: "px-3.5 py-2 text-xs font-semibold bg-[#9A3412] text-white hover:bg-[#7C2D12] disabled:opacity-60 cursor-pointer",
+							children: loading && activeMode === "optimize_seo" ? "Running Full SEO Review..." : "Full SEO, Readability & Link Audit"
+						})
+					]
+				})]
+			}),
+			errorMsg ? /* @__PURE__ */ jsx("div", {
+				role: "alert",
+				className: "p-3 bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#B91C1C]",
+				children: errorMsg
+			}) : null,
+			outlineData ? /* @__PURE__ */ jsxs("div", {
+				className: "p-4 bg-[#FBF9F5] border border-[#E5E0D8] space-y-3 text-xs",
+				children: [
+					/* @__PURE__ */ jsxs("div", {
+						className: "flex flex-wrap items-center justify-between gap-2",
+						children: [/* @__PURE__ */ jsx("p", {
+							className: "font-serif text-base font-semibold text-[#141413]",
+							children: "Proposed Article Outline"
+						}), /* @__PURE__ */ jsxs("div", {
+							className: "flex flex-wrap gap-2",
+							children: [
+								/* @__PURE__ */ jsx("button", {
+									type: "button",
+									onClick: () => onApplyHeadline(outlineData.suggestedHeadline),
+									className: "px-2.5 py-1 border border-[#D6CEBE] bg-white hover:border-[#141413] cursor-pointer",
+									children: "Use Headline"
+								}),
+								/* @__PURE__ */ jsx("button", {
+									type: "button",
+									onClick: () => onApplyExcerpt(outlineData.suggestedExcerpt),
+									className: "px-2.5 py-1 border border-[#D6CEBE] bg-white hover:border-[#141413] cursor-pointer",
+									children: "Use Excerpt"
+								}),
+								/* @__PURE__ */ jsx("button", {
+									type: "button",
+									onClick: () => onInsertOutlineHtml(outlineData.outlineHtml),
+									className: "px-2.5 py-1 bg-[#141413] text-white hover:bg-[#9A3412] cursor-pointer",
+									children: "Insert Outline into Draft"
+								})
+							]
+						})]
+					}),
+					/* @__PURE__ */ jsxs("p", {
+						className: "text-[#44403C]",
+						children: [
+							/* @__PURE__ */ jsx("span", {
+								className: "font-semibold",
+								children: "Suggested Headline:"
+							}),
+							" ",
+							outlineData.suggestedHeadline
+						]
+					}),
+					/* @__PURE__ */ jsxs("p", {
+						className: "text-[#44403C]",
+						children: [
+							/* @__PURE__ */ jsx("span", {
+								className: "font-semibold",
+								children: "Suggested Deck:"
+							}),
+							" ",
+							outlineData.suggestedExcerpt
+						]
+					}),
+					/* @__PURE__ */ jsx("div", {
+						className: "space-y-2 pt-2 border-t border-[#E5E0D8]",
+						children: outlineData.sections.map((sec, idx) => /* @__PURE__ */ jsxs("div", {
+							className: "bg-white border border-[#E5E0D8] p-3 space-y-1",
+							children: [
+								/* @__PURE__ */ jsxs("p", {
+									className: "font-semibold text-[#141413]",
+									children: ["H2: ", sec.heading]
+								}),
+								/* @__PURE__ */ jsx("p", {
+									className: "text-[#57534E]",
+									children: sec.focus
+								}),
+								sec.subheadings.length > 0 ? /* @__PURE__ */ jsxs("p", {
+									className: "text-[#57534E]",
+									children: ["H3s: ", sec.subheadings.join(" · ")]
+								}) : null,
+								sec.questionsToVerify.length > 0 ? /* @__PURE__ */ jsx("ul", {
+									className: "list-disc pl-4 text-[#9A3412]",
+									children: sec.questionsToVerify.map((q, qIdx) => /* @__PURE__ */ jsxs("li", { children: ["Verify: ", q] }, qIdx))
+								}) : null
+							]
+						}, idx))
+					}),
+					/* @__PURE__ */ jsx("p", {
+						className: "text-[11px] text-[#78716C]",
+						children: outlineData.editorialVerificationNotice
+					})
+				]
+			}) : null,
+			keywordsData ? /* @__PURE__ */ jsxs("div", {
+				className: "p-4 bg-[#FBF9F5] border border-[#E5E0D8] space-y-3 text-xs",
+				children: [
+					/* @__PURE__ */ jsx("p", {
+						className: "font-serif text-base font-semibold text-[#141413]",
+						children: "Keyword & Search Intent Analysis"
+					}),
+					/* @__PURE__ */ jsxs("div", {
+						className: "grid grid-cols-1 sm:grid-cols-2 gap-3",
+						children: [/* @__PURE__ */ jsxs("div", {
+							className: "bg-white border border-[#E5E0D8] p-3",
+							children: [
+								/* @__PURE__ */ jsx("p", {
+									className: "text-[11px] uppercase tracking-wider text-[#78716C]",
+									children: "Primary Keyword"
+								}),
+								/* @__PURE__ */ jsx("p", {
+									className: "font-semibold text-sm text-[#141413] mt-0.5",
+									children: keywordsData.primaryKeyword
+								}),
+								/* @__PURE__ */ jsxs("p", {
+									className: "text-[11px] text-[#57534E] mt-2",
+									children: ["Secondary: ", keywordsData.secondaryKeywords.join(", ")]
+								})
+							]
+						}), /* @__PURE__ */ jsxs("div", {
+							className: "bg-white border border-[#E5E0D8] p-3",
+							children: [
+								/* @__PURE__ */ jsx("p", {
+									className: "text-[11px] uppercase tracking-wider text-[#78716C]",
+									children: "Search Intent"
+								}),
+								/* @__PURE__ */ jsx("p", {
+									className: "font-semibold text-sm text-[#141413] capitalize mt-0.5",
+									children: keywordsData.searchIntent
+								}),
+								/* @__PURE__ */ jsx("p", {
+									className: "text-[11px] text-[#57534E] mt-1",
+									children: keywordsData.intentExplanation
+								})
+							]
+						})]
+					}),
+					keywordsData.contentGaps.length > 0 ? /* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("p", {
+						className: "font-semibold text-[#141413] mb-1",
+						children: "Content Gaps to Address"
+					}), /* @__PURE__ */ jsx("ul", {
+						className: "list-disc pl-4 space-y-1 text-[#44403C]",
+						children: keywordsData.contentGaps.map((g, i) => /* @__PURE__ */ jsx("li", { children: g }, i))
+					})] }) : null,
+					keywordsData.duplicateWarnings.length > 0 ? /* @__PURE__ */ jsxs("div", {
+						className: "p-3 bg-[#FFFBEB] border border-[#FDE68A]",
+						children: [/* @__PURE__ */ jsx("p", {
+							className: "font-semibold text-[#92400E] mb-1",
+							children: "Duplicate / Cannibalization Warnings"
+						}), /* @__PURE__ */ jsx("ul", {
+							className: "space-y-1 text-[#78350F]",
+							children: keywordsData.duplicateWarnings.map((w, i) => /* @__PURE__ */ jsxs("li", { children: [
+								/* @__PURE__ */ jsxs("span", {
+									className: "font-mono uppercase",
+									children: [
+										"[",
+										w.riskLevel,
+										"]"
+									]
+								}),
+								" ",
+								w.existingTitle,
+								" (/",
+								w.existingSlug,
+								"): ",
+								w.reason
+							] }, i))
+						})]
+					}) : null
+				]
+			}) : null,
+			optimizeData ? /* @__PURE__ */ jsxs("div", {
+				className: "p-4 bg-[#FBF9F5] border border-[#E5E0D8] space-y-4 text-xs",
+				children: [
+					/* @__PURE__ */ jsxs("div", {
+						className: "flex flex-wrap items-center justify-between gap-2",
+						children: [/* @__PURE__ */ jsx("p", {
+							className: "font-serif text-base font-semibold text-[#141413]",
+							children: "SEO, Readability & Internal Link Audit"
+						}), /* @__PURE__ */ jsxs("span", {
+							className: "font-mono text-[#14532D] font-semibold",
+							children: [
+								"Clarity ",
+								optimizeData.readability.clarityScore,
+								"/100 · ",
+								optimizeData.readability.gradeLevel
+							]
+						})]
+					}),
+					/* @__PURE__ */ jsxs("div", {
+						className: "space-y-2",
+						children: [/* @__PURE__ */ jsx("p", {
+							className: "font-semibold text-[#141413]",
+							children: "SEO Title Suggestions (click to apply)"
+						}), /* @__PURE__ */ jsx("div", {
+							className: "space-y-1.5",
+							children: optimizeData.seoTitleSuggestions.map((t, i) => /* @__PURE__ */ jsxs("div", {
+								className: "flex items-center justify-between gap-2 bg-white border border-[#E5E0D8] p-2.5",
+								children: [/* @__PURE__ */ jsxs("span", {
+									className: "text-[#292524]",
+									children: [
+										t,
+										" (",
+										t.length,
+										" chars)"
+									]
+								}), /* @__PURE__ */ jsx("button", {
+									type: "button",
+									onClick: () => onApplySeoTitle(t),
+									className: "px-2.5 py-1 border border-[#141413] text-[#141413] hover:bg-[#141413] hover:text-white shrink-0 cursor-pointer",
+									children: "Apply SEO Title"
+								})]
+							}, i))
+						})]
+					}),
+					/* @__PURE__ */ jsxs("div", {
+						className: "space-y-2",
+						children: [/* @__PURE__ */ jsx("p", {
+							className: "font-semibold text-[#141413]",
+							children: "Meta Description Suggestions"
+						}), /* @__PURE__ */ jsx("div", {
+							className: "space-y-1.5",
+							children: optimizeData.metaDescriptionSuggestions.map((d, i) => /* @__PURE__ */ jsxs("div", {
+								className: "flex items-start justify-between gap-2 bg-white border border-[#E5E0D8] p-2.5",
+								children: [/* @__PURE__ */ jsxs("span", {
+									className: "text-[#292524]",
+									children: [
+										d,
+										" (",
+										d.length,
+										" chars)"
+									]
+								}), /* @__PURE__ */ jsx("button", {
+									type: "button",
+									onClick: () => onApplyMetaDescription(d),
+									className: "px-2.5 py-1 border border-[#141413] text-[#141413] hover:bg-[#141413] hover:text-white shrink-0 cursor-pointer",
+									children: "Apply Meta"
+								})]
+							}, i))
+						})]
+					}),
+					optimizeData.imageAltSuggestions.length > 0 ? /* @__PURE__ */ jsxs("div", {
+						className: "space-y-2",
+						children: [/* @__PURE__ */ jsx("p", {
+							className: "font-semibold text-[#141413]",
+							children: "Image Alt Text Suggestions"
+						}), /* @__PURE__ */ jsx("div", {
+							className: "space-y-1.5",
+							children: optimizeData.imageAltSuggestions.map((alt, i) => /* @__PURE__ */ jsxs("div", {
+								className: "flex items-center justify-between gap-2 bg-white border border-[#E5E0D8] p-2.5",
+								children: [/* @__PURE__ */ jsx("span", {
+									className: "text-[#292524]",
+									children: alt
+								}), /* @__PURE__ */ jsx("button", {
+									type: "button",
+									onClick: () => onApplyImageAlt(alt),
+									className: "px-2.5 py-1 border border-[#D6CEBE] hover:border-[#141413] shrink-0 cursor-pointer",
+									children: "Use Alt Text"
+								})]
+							}, i))
+						})]
+					}) : null,
+					optimizeData.internalLinkSuggestions.length > 0 ? /* @__PURE__ */ jsxs("div", {
+						className: "space-y-2",
+						children: [/* @__PURE__ */ jsx("p", {
+							className: "font-semibold text-[#141413]",
+							children: "Recommended Internal Links"
+						}), /* @__PURE__ */ jsx("div", {
+							className: "space-y-1.5",
+							children: optimizeData.internalLinkSuggestions.map((link, i) => /* @__PURE__ */ jsxs("div", {
+								className: "flex items-start justify-between gap-2 bg-white border border-[#E5E0D8] p-2.5",
+								children: [/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsxs("p", {
+									className: "font-medium text-[#141413]",
+									children: [
+										link.targetTitle,
+										" ",
+										/* @__PURE__ */ jsxs("span", {
+											className: "font-mono text-[#78716C]",
+											children: [
+												"(/articles/",
+												link.targetSlug,
+												")"
+											]
+										})
+									]
+								}), /* @__PURE__ */ jsxs("p", {
+									className: "text-[#57534E]",
+									children: [
+										"Anchor: “",
+										link.suggestedAnchorText,
+										"” — ",
+										link.rationale
+									]
+								})] }), /* @__PURE__ */ jsx("button", {
+									type: "button",
+									onClick: () => onAddInternalLink(link.targetSlug, link.suggestedAnchorText),
+									className: "px-2.5 py-1 bg-[#141413] text-white hover:bg-[#9A3412] shrink-0 cursor-pointer",
+									children: "Add Link"
+								})]
+							}, i))
+						})]
+					}) : null,
+					/* @__PURE__ */ jsxs("div", {
+						className: "grid grid-cols-1 md:grid-cols-2 gap-4",
+						children: [/* @__PURE__ */ jsxs("div", {
+							className: "bg-white border border-[#E5E0D8] p-3 space-y-1",
+							children: [/* @__PURE__ */ jsx("p", {
+								className: "font-semibold text-[#141413]",
+								children: "Heading & Content Improvements"
+							}), /* @__PURE__ */ jsxs("ul", {
+								className: "list-disc pl-4 space-y-1 text-[#44403C]",
+								children: [optimizeData.headingRecommendations.map((h, i) => /* @__PURE__ */ jsx("li", { children: h }, `h-${i}`)), optimizeData.contentImprovements.map((c, i) => /* @__PURE__ */ jsx("li", { children: c }, `c-${i}`))]
+							})]
+						}), /* @__PURE__ */ jsxs("div", {
+							className: "bg-white border border-[#E5E0D8] p-3 space-y-1",
+							children: [
+								/* @__PURE__ */ jsx("p", {
+									className: "font-semibold text-[#141413]",
+									children: "Readability & Content Gaps"
+								}),
+								/* @__PURE__ */ jsx("p", {
+									className: "text-[#57534E]",
+									children: optimizeData.readability.summary
+								}),
+								/* @__PURE__ */ jsxs("ul", {
+									className: "list-disc pl-4 space-y-1 text-[#44403C]",
+									children: [optimizeData.readability.edits.map((e, i) => /* @__PURE__ */ jsx("li", { children: e }, `r-${i}`)), optimizeData.contentGaps.map((g, i) => /* @__PURE__ */ jsxs("li", { children: ["Gap: ", g] }, `g-${i}`))]
+								})
+							]
+						})]
+					}),
+					optimizeData.duplicateWarnings.length > 0 ? /* @__PURE__ */ jsxs("div", {
+						className: "p-3 bg-[#FFFBEB] border border-[#FDE68A]",
+						children: [/* @__PURE__ */ jsx("p", {
+							className: "font-semibold text-[#92400E] mb-1",
+							children: "Duplicate Content Check"
+						}), /* @__PURE__ */ jsx("ul", {
+							className: "space-y-1 text-[#78350F]",
+							children: optimizeData.duplicateWarnings.map((w, i) => /* @__PURE__ */ jsxs("li", { children: [
+								/* @__PURE__ */ jsxs("span", {
+									className: "font-mono uppercase",
+									children: [
+										"[",
+										w.riskLevel,
+										"]"
+									]
+								}),
+								" ",
+								w.existingTitle,
+								": ",
+								w.reason
+							] }, i))
+						})]
+					}) : null
+				]
+			}) : null
+		]
+	});
 }
 // src/components/admin/RichTextEditor.tsx
 function RichTextEditor({ value, onChange, availableArticles }) {
@@ -899,174 +1436,199 @@ function ArticleEditorPanel({ initialArticle, allArticles, categories, tags, aut
 				className: "grid grid-cols-1 lg:grid-cols-12 gap-8",
 				children: [/* @__PURE__ */ jsxs("div", {
 					className: "lg:col-span-8 space-y-6",
-					children: [/* @__PURE__ */ jsxs("div", {
-						className: "bg-white border border-[#E5E0D8] p-6 space-y-4",
-						children: [
-							/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("label", {
-								htmlFor: "art-title",
-								className: "block text-xs font-semibold uppercase tracking-wider text-[#57534E] mb-1.5",
-								children: "Headline"
-							}), /* @__PURE__ */ jsx("input", {
-								id: "art-title",
-								type: "text",
-								value: title,
-								onChange: (e) => {
-									setTitle(e.target.value);
-									if (!initialArticle && !slug) setSlug(buildSlug(e.target.value));
-								},
-								placeholder: "Enter authoritative editorial headline...",
-								className: "w-full px-3.5 py-2.5 text-lg font-serif font-semibold border border-[#D6CEBE] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9A3412]"
-							})] }),
-							/* @__PURE__ */ jsxs("div", {
-								className: "grid grid-cols-1 sm:grid-cols-12 gap-3 items-end",
-								children: [/* @__PURE__ */ jsxs("div", {
-									className: "sm:col-span-9",
-									children: [/* @__PURE__ */ jsx("label", {
-										htmlFor: "art-slug",
-										className: "block text-xs font-semibold uppercase tracking-wider text-[#57534E] mb-1.5",
-										children: "Canonical URL Slug"
-									}), /* @__PURE__ */ jsx("input", {
-										id: "art-slug",
-										type: "text",
-										value: slug,
-										onChange: (e) => setSlug(buildSlug(e.target.value)),
-										placeholder: "clean-descriptive-slug",
-										className: "w-full px-3 py-2 text-xs font-mono border border-[#D6CEBE]"
-									})]
-								}), /* @__PURE__ */ jsx("button", {
-									type: "button",
-									onClick: () => setSlug(buildSlug(title)),
-									className: "sm:col-span-3 px-3 py-2 text-xs font-medium border border-[#D6CEBE] bg-[#FBF9F5] hover:border-[#141413] cursor-pointer",
-									children: "Auto-Slugify"
-								})]
-							}),
-							/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("label", {
-								htmlFor: "art-excerpt",
-								className: "block text-xs font-semibold uppercase tracking-wider text-[#57534E] mb-1.5",
-								children: "Deck / Summary Excerpt"
-							}), /* @__PURE__ */ jsx("textarea", {
-								id: "art-excerpt",
-								rows: 2,
-								value: excerpt,
-								onChange: (e) => setExcerpt(e.target.value),
-								placeholder: "Concise 1-2 sentence summary for front-page cards and RSS/meta...",
-								className: "w-full px-3.5 py-2 text-sm border border-[#D6CEBE]"
-							})] }),
-							/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("span", {
-								className: "block text-xs font-semibold uppercase tracking-wider text-[#57534E] mb-1.5",
-								children: "Article Body (Rich Text)"
-							}), /* @__PURE__ */ jsx(RichTextEditor, {
-								value: contentHtml,
-								onChange: setContentHtml,
-								availableArticles: allArticles.filter((a) => a.id !== initialArticle?.id)
-							})] }),
-							/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("label", {
-								htmlFor: "art-change-summary",
-								className: "block text-xs font-semibold uppercase tracking-wider text-[#57534E] mb-1.5",
-								children: "Revision Note"
-							}), /* @__PURE__ */ jsx("input", {
-								id: "art-change-summary",
-								type: "text",
-								value: changeSummary,
-								onChange: (e) => setChangeSummary(e.target.value),
-								placeholder: "Describe what changed in this revision (e.g., Added procurement figures)",
-								className: "w-full px-3 py-2 text-xs border border-[#D6CEBE]"
-							})] })
-						]
-					}), /* @__PURE__ */ jsxs("div", {
-						className: "bg-white border border-[#E5E0D8] p-6 space-y-4",
-						children: [
-							/* @__PURE__ */ jsxs("div", {
-								className: "flex items-center justify-between",
-								children: [/* @__PURE__ */ jsx("h3", {
-									className: "font-serif text-lg font-semibold text-[#141413]",
-									children: "SEO & Social Metadata"
-								}), /* @__PURE__ */ jsx("span", {
-									className: "text-xs font-mono text-[#57534E]",
-									children: "Schema: NewsArticle + BreadcrumbList"
-								})]
-							}),
-							/* @__PURE__ */ jsxs("div", {
-								className: "p-4 bg-[#FBF9F5] border border-[#E5E0D8]",
-								children: [
-									/* @__PURE__ */ jsx("p", {
-										className: "text-[11px] uppercase tracking-wider text-[#78716C] mb-1",
-										children: "Google Search Snippet Preview"
-									}),
-									/* @__PURE__ */ jsxs("p", {
-										className: "text-xs text-[#14532D] font-mono truncate",
-										children: ["meridianreview.org/articles/", effectiveSlug]
-									}),
-									/* @__PURE__ */ jsx("p", {
-										className: "text-base font-medium text-[#1E3A8A] leading-snug mt-0.5",
-										children: effectiveSeoTitle
-									}),
-									/* @__PURE__ */ jsx("p", {
-										className: "text-xs text-[#44403C] mt-1 line-clamp-2",
-										children: effectiveSeoDesc
-									})
-								]
-							}),
-							/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsxs("div", {
-								className: "flex justify-between text-xs mb-1",
-								children: [/* @__PURE__ */ jsx("label", {
-									htmlFor: "seo-title",
-									className: "font-medium",
-									children: "SEO Title"
-								}), /* @__PURE__ */ jsxs("span", {
-									className: `font-mono tabular-nums ${(seoTitle || title).length > 60 ? "text-[#D97706]" : "text-[#57534E]"}`,
-									children: [(seoTitle || title).length, " / 60"]
-								})]
-							}), /* @__PURE__ */ jsx("input", {
-								id: "seo-title",
-								type: "text",
-								value: seoTitle,
-								onChange: (e) => setSeoTitle(e.target.value),
-								placeholder: "Defaults to article headline",
-								className: "w-full px-3 py-2 text-sm border border-[#D6CEBE]"
-							})] }),
-							/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsxs("div", {
-								className: "flex justify-between text-xs mb-1",
-								children: [/* @__PURE__ */ jsx("label", {
-									htmlFor: "seo-desc",
-									className: "font-medium",
-									children: "Meta Description"
-								}), /* @__PURE__ */ jsxs("span", {
-									className: `font-mono tabular-nums ${(seoDescription || excerpt).length > 160 ? "text-[#D97706]" : "text-[#57534E]"}`,
-									children: [(seoDescription || excerpt).length, " / 160"]
-								})]
-							}), /* @__PURE__ */ jsx("textarea", {
-								id: "seo-desc",
-								rows: 2,
-								value: seoDescription,
-								onChange: (e) => setSeoDescription(e.target.value),
-								placeholder: "Defaults to article excerpt (120–160 characters recommended)",
-								className: "w-full px-3 py-2 text-sm border border-[#D6CEBE]"
-							})] }),
-							/* @__PURE__ */ jsxs("div", {
-								className: "grid grid-cols-1 sm:grid-cols-2 gap-4 items-center",
-								children: [/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("label", {
-									htmlFor: "seo-canonical",
-									className: "block text-xs font-medium mb-1",
-									children: "Canonical URL Override (optional)"
+					children: [
+						/* @__PURE__ */ jsxs("div", {
+							className: "bg-white border border-[#E5E0D8] p-6 space-y-4",
+							children: [
+								/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("label", {
+									htmlFor: "art-title",
+									className: "block text-xs font-semibold uppercase tracking-wider text-[#57534E] mb-1.5",
+									children: "Headline"
 								}), /* @__PURE__ */ jsx("input", {
-									id: "seo-canonical",
-									type: "url",
-									value: canonicalUrl,
-									onChange: (e) => setCanonicalUrl(e.target.value),
-									placeholder: "https://...",
-									className: "w-full px-3 py-2 text-xs font-mono border border-[#D6CEBE]"
-								})] }), /* @__PURE__ */ jsxs("label", {
-									className: "flex items-center gap-2 text-xs font-medium pt-4 cursor-pointer",
-									children: [/* @__PURE__ */ jsx("input", {
-										type: "checkbox",
-										checked: noIndex,
-										onChange: (e) => setNoIndex(e.target.checked)
-									}), "Exclude from search indexing & sitemap (noindex)"]
-								})]
-							})
-						]
-					})]
+									id: "art-title",
+									type: "text",
+									value: title,
+									onChange: (e) => {
+										setTitle(e.target.value);
+										if (!initialArticle && !slug) setSlug(buildSlug(e.target.value));
+									},
+									placeholder: "Enter authoritative editorial headline...",
+									className: "w-full px-3.5 py-2.5 text-lg font-serif font-semibold border border-[#D6CEBE] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9A3412]"
+								})] }),
+								/* @__PURE__ */ jsxs("div", {
+									className: "grid grid-cols-1 sm:grid-cols-12 gap-3 items-end",
+									children: [/* @__PURE__ */ jsxs("div", {
+										className: "sm:col-span-9",
+										children: [/* @__PURE__ */ jsx("label", {
+											htmlFor: "art-slug",
+											className: "block text-xs font-semibold uppercase tracking-wider text-[#57534E] mb-1.5",
+											children: "Canonical URL Slug"
+										}), /* @__PURE__ */ jsx("input", {
+											id: "art-slug",
+											type: "text",
+											value: slug,
+											onChange: (e) => setSlug(buildSlug(e.target.value)),
+											placeholder: "clean-descriptive-slug",
+											className: "w-full px-3 py-2 text-xs font-mono border border-[#D6CEBE]"
+										})]
+									}), /* @__PURE__ */ jsx("button", {
+										type: "button",
+										onClick: () => setSlug(buildSlug(title)),
+										className: "sm:col-span-3 px-3 py-2 text-xs font-medium border border-[#D6CEBE] bg-[#FBF9F5] hover:border-[#141413] cursor-pointer",
+										children: "Auto-Slugify"
+									})]
+								}),
+								/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("label", {
+									htmlFor: "art-excerpt",
+									className: "block text-xs font-semibold uppercase tracking-wider text-[#57534E] mb-1.5",
+									children: "Deck / Summary Excerpt"
+								}), /* @__PURE__ */ jsx("textarea", {
+									id: "art-excerpt",
+									rows: 2,
+									value: excerpt,
+									onChange: (e) => setExcerpt(e.target.value),
+									placeholder: "Concise 1-2 sentence summary for front-page cards and RSS/meta...",
+									className: "w-full px-3.5 py-2 text-sm border border-[#D6CEBE]"
+								})] }),
+								/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("span", {
+									className: "block text-xs font-semibold uppercase tracking-wider text-[#57534E] mb-1.5",
+									children: "Article Body (Rich Text)"
+								}), /* @__PURE__ */ jsx(RichTextEditor, {
+									value: contentHtml,
+									onChange: setContentHtml,
+									availableArticles: allArticles.filter((a) => a.id !== initialArticle?.id)
+								})] }),
+								/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("label", {
+									htmlFor: "art-change-summary",
+									className: "block text-xs font-semibold uppercase tracking-wider text-[#57534E] mb-1.5",
+									children: "Revision Note"
+								}), /* @__PURE__ */ jsx("input", {
+									id: "art-change-summary",
+									type: "text",
+									value: changeSummary,
+									onChange: (e) => setChangeSummary(e.target.value),
+									placeholder: "Describe what changed in this revision (e.g., Added procurement figures)",
+									className: "w-full px-3 py-2 text-xs border border-[#D6CEBE]"
+								})] })
+							]
+						}),
+						/* @__PURE__ */ jsxs("div", {
+							className: "bg-white border border-[#E5E0D8] p-6 space-y-4",
+							children: [
+								/* @__PURE__ */ jsxs("div", {
+									className: "flex items-center justify-between",
+									children: [/* @__PURE__ */ jsx("h3", {
+										className: "font-serif text-lg font-semibold text-[#141413]",
+										children: "SEO & Social Metadata"
+									}), /* @__PURE__ */ jsx("span", {
+										className: "text-xs font-mono text-[#57534E]",
+										children: "Schema: NewsArticle + BreadcrumbList"
+									})]
+								}),
+								/* @__PURE__ */ jsxs("div", {
+									className: "p-4 bg-[#FBF9F5] border border-[#E5E0D8]",
+									children: [
+										/* @__PURE__ */ jsx("p", {
+											className: "text-[11px] uppercase tracking-wider text-[#78716C] mb-1",
+											children: "Google Search Snippet Preview"
+										}),
+										/* @__PURE__ */ jsxs("p", {
+											className: "text-xs text-[#14532D] font-mono truncate",
+											children: ["meridianreview.org/articles/", effectiveSlug]
+										}),
+										/* @__PURE__ */ jsx("p", {
+											className: "text-base font-medium text-[#1E3A8A] leading-snug mt-0.5",
+											children: effectiveSeoTitle
+										}),
+										/* @__PURE__ */ jsx("p", {
+											className: "text-xs text-[#44403C] mt-1 line-clamp-2",
+											children: effectiveSeoDesc
+										})
+									]
+								}),
+								/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsxs("div", {
+									className: "flex justify-between text-xs mb-1",
+									children: [/* @__PURE__ */ jsx("label", {
+										htmlFor: "seo-title",
+										className: "font-medium",
+										children: "SEO Title"
+									}), /* @__PURE__ */ jsxs("span", {
+										className: `font-mono tabular-nums ${(seoTitle || title).length > 60 ? "text-[#D97706]" : "text-[#57534E]"}`,
+										children: [(seoTitle || title).length, " / 60"]
+									})]
+								}), /* @__PURE__ */ jsx("input", {
+									id: "seo-title",
+									type: "text",
+									value: seoTitle,
+									onChange: (e) => setSeoTitle(e.target.value),
+									placeholder: "Defaults to article headline",
+									className: "w-full px-3 py-2 text-sm border border-[#D6CEBE]"
+								})] }),
+								/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsxs("div", {
+									className: "flex justify-between text-xs mb-1",
+									children: [/* @__PURE__ */ jsx("label", {
+										htmlFor: "seo-desc",
+										className: "font-medium",
+										children: "Meta Description"
+									}), /* @__PURE__ */ jsxs("span", {
+										className: `font-mono tabular-nums ${(seoDescription || excerpt).length > 160 ? "text-[#D97706]" : "text-[#57534E]"}`,
+										children: [(seoDescription || excerpt).length, " / 160"]
+									})]
+								}), /* @__PURE__ */ jsx("textarea", {
+									id: "seo-desc",
+									rows: 2,
+									value: seoDescription,
+									onChange: (e) => setSeoDescription(e.target.value),
+									placeholder: "Defaults to article excerpt (120–160 characters recommended)",
+									className: "w-full px-3 py-2 text-sm border border-[#D6CEBE]"
+								})] }),
+								/* @__PURE__ */ jsxs("div", {
+									className: "grid grid-cols-1 sm:grid-cols-2 gap-4 items-center",
+									children: [/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("label", {
+										htmlFor: "seo-canonical",
+										className: "block text-xs font-medium mb-1",
+										children: "Canonical URL Override (optional)"
+									}), /* @__PURE__ */ jsx("input", {
+										id: "seo-canonical",
+										type: "url",
+										value: canonicalUrl,
+										onChange: (e) => setCanonicalUrl(e.target.value),
+										placeholder: "https://...",
+										className: "w-full px-3 py-2 text-xs font-mono border border-[#D6CEBE]"
+									})] }), /* @__PURE__ */ jsxs("label", {
+										className: "flex items-center gap-2 text-xs font-medium pt-4 cursor-pointer",
+										children: [/* @__PURE__ */ jsx("input", {
+											type: "checkbox",
+											checked: noIndex,
+											onChange: (e) => setNoIndex(e.target.checked)
+										}), "Exclude from search indexing & sitemap (noindex)"]
+									})]
+								})
+							]
+						}),
+						/* @__PURE__ */ jsx(AiSeoAssistantPanel, {
+							title,
+							excerpt,
+							contentHtml,
+							categoryName: categories.find((c) => c.slug === categorySlug)?.name || "",
+							featuredImageCaption,
+							featuredImageAlt,
+							otherArticles: allArticles.filter((a) => a.id !== initialArticle?.id),
+							onApplyHeadline: (val) => {
+								setTitle(val);
+								if (!initialArticle && !slug) setSlug(buildSlug(val));
+							},
+							onApplyExcerpt: (val) => setExcerpt(val),
+							onInsertOutlineHtml: (html) => setContentHtml((prev) => `${prev}\n${html}`),
+							onApplySeoTitle: (val) => setSeoTitle(val),
+							onApplyMetaDescription: (val) => setSeoDescription(val),
+							onApplyImageAlt: (val) => setFeaturedImageAlt(val),
+							onAddInternalLink: (targetSlug, anchorText) => {
+								setInternalLinks((prev) => prev.includes(targetSlug) ? prev : [...prev, targetSlug].slice(0, 20));
+								setContentHtml((prev) => `${prev}\n<p>Related reading: <a href="/articles/${targetSlug}">${anchorText}</a>.</p>`);
+							}
+						})
+					]
 				}), /* @__PURE__ */ jsxs("div", {
 					className: "lg:col-span-4 space-y-6",
 					children: [
@@ -1325,6 +1887,1039 @@ function ArticleEditorPanel({ initialArticle, allArticles, categories, tags, aut
 								children: "Revisions appear automatically on each save."
 							})]
 						}) : null
+					]
+				})]
+			})
+		]
+	});
+}
+// src/lib/seoAudit.ts
+var STATIC_PUBLIC_ROUTES = /* @__PURE__ */ new Set([
+	"/",
+	"/about",
+	"/contact",
+	"/editorial-policy",
+	"/privacy-policy",
+	"/terms",
+	"/search"
+]);
+function extractInternalLinksFromHtml(html) {
+	const links = [];
+	const regex = /<a\b[^>]*\bhref\s*=\s*["']([^"']+)["']/gi;
+	let match;
+	while ((match = regex.exec(html || "")) !== null) {
+		const href = match[1].trim();
+		if (href.startsWith("/") && !href.startsWith("//")) links.push(normalizePathname(href));
+	}
+	return links;
+}
+function countImagesWithoutAlt(html) {
+	let missing = 0;
+	const imgRegex = /<img\b([^>]*)>/gi;
+	let match;
+	while ((match = imgRegex.exec(html || "")) !== null) {
+		const attrs = match[1];
+		const altMatch = /\balt\s*=\s*["']([^"']*)["']/i.exec(attrs);
+		if (!altMatch || !altMatch[1].trim()) missing++;
+	}
+	return missing;
+}
+function runTechnicalSeoAudit(catalog, baseUrl = "https://meridianreview.org", nowIso = (/* @__PURE__ */ new Date()).toISOString()) {
+	const issues = [];
+	const cleanBase = baseUrl.replace(/\/+$/, "");
+	const articleSlugSet = new Set(catalog.articles.map((a) => a.slug));
+	const publicArticleSlugSet = new Set(catalog.articles.filter((a) => isArticlePubliclyVisible(a, nowIso)).map((a) => a.slug));
+	const categorySlugSet = new Set(catalog.categories.map((c) => c.slug));
+	const authorSlugSet = new Set(catalog.authors.map((au) => au.slug));
+	const activeRedirectMap = /* @__PURE__ */ new Map();
+	for (const r of catalog.redirects) if (r.active) activeRedirectMap.set(normalizePathname(r.sourcePath), r.targetPath);
+	const isKnownInternalPath = (rawPath) => {
+		const p = normalizePathname(rawPath);
+		if (STATIC_PUBLIC_ROUTES.has(p)) return true;
+		if (activeRedirectMap.has(p)) return true;
+		if (p.startsWith("/articles/")) return articleSlugSet.has(p.replace("/articles/", ""));
+		if (p.startsWith("/category/")) return categorySlugSet.has(p.replace("/category/", ""));
+		if (p.startsWith("/author/")) return authorSlugSet.has(p.replace("/author/", ""));
+		return false;
+	};
+	const inboundCount = /* @__PURE__ */ new Map();
+	for (const a of catalog.articles) inboundCount.set(a.slug, 0);
+	const titleMap = /* @__PURE__ */ new Map();
+	const descMap = /* @__PURE__ */ new Map();
+	const canonicalMap = /* @__PURE__ */ new Map();
+	for (const art of catalog.articles) {
+		const artPath = `/articles/${art.slug}`;
+		const isPublic = isArticlePubliclyVisible(art, nowIso);
+		const seoTitle = (art.seoTitle || "").trim();
+		if (!seoTitle) issues.push({
+			id: `title-missing-${art.id}`,
+			category: "missing_seo_title",
+			severity: "critical",
+			affectedUrl: artPath,
+			entityType: "article",
+			entityId: art.id,
+			title: `Missing SEO title on "${art.title}"`,
+			detail: "No explicit SEO title is defined for this article.",
+			recommendation: "Provide a unique 45-60 character SEO title summarizing the core subject and search intent."
+		});
+		else if (seoTitle.length < 20 || seoTitle.length > 65) issues.push({
+			id: `title-length-${art.id}`,
+			category: "missing_seo_title",
+			severity: "warning",
+			affectedUrl: artPath,
+			entityType: "article",
+			entityId: art.id,
+			title: `Suboptimal SEO title length (${seoTitle.length} chars) on "${art.title}"`,
+			detail: `Current SEO title "${seoTitle}" is outside the recommended 20-65 character window.`,
+			recommendation: "Tighten or expand the SEO title to 45-60 characters so it displays cleanly in SERPs without truncation."
+		});
+		const seoDesc = (art.seoDescription || "").trim();
+		if (!seoDesc) issues.push({
+			id: `desc-missing-${art.id}`,
+			category: "missing_meta_description",
+			severity: "critical",
+			affectedUrl: artPath,
+			entityType: "article",
+			entityId: art.id,
+			title: `Missing meta description on "${art.title}"`,
+			detail: "Search snippets will fall back to arbitrary body excerpts without a dedicated meta description.",
+			recommendation: "Write an accurate 120-160 character meta description summarizing the reporting."
+		});
+		else if (seoDesc.length < 70 || seoDesc.length > 165) issues.push({
+			id: `desc-length-${art.id}`,
+			category: "missing_meta_description",
+			severity: "warning",
+			affectedUrl: artPath,
+			entityType: "article",
+			entityId: art.id,
+			title: `Suboptimal meta description (${seoDesc.length} chars) on "${art.title}"`,
+			detail: `Current description is ${seoDesc.length} characters (target 70-165 chars).`,
+			recommendation: "Adjust meta description length to 120-160 characters for optimal search snippet presentation."
+		});
+		if (!art.noIndex) {
+			if (seoTitle) {
+				const key = seoTitle.toLowerCase();
+				titleMap.set(key, [...titleMap.get(key) || [], {
+					url: artPath,
+					id: art.id
+				}]);
+			}
+			if (seoDesc) {
+				const key = seoDesc.toLowerCase();
+				descMap.set(key, [...descMap.get(key) || [], {
+					url: artPath,
+					id: art.id
+				}]);
+			}
+		}
+		if (art.canonicalUrl && art.canonicalUrl.trim()) {
+			const c = art.canonicalUrl.trim();
+			if (!c.startsWith("https://") && !c.startsWith("http://")) issues.push({
+				id: `canonical-invalid-${art.id}`,
+				category: "missing_canonical",
+				severity: "critical",
+				affectedUrl: artPath,
+				entityType: "article",
+				entityId: art.id,
+				title: `Malformed custom canonical URL on "${art.title}"`,
+				detail: `Canonical URL "${c}" must be an absolute https:// URL.`,
+				recommendation: "Clear the override to use the automatic canonical URL or enter a valid https:// URL."
+			});
+			else canonicalMap.set(c, [...canonicalMap.get(c) || [], {
+				url: artPath,
+				id: art.id
+			}]);
+		} else if (isPublic) {
+			if (!resolvePageSeoMeta(artPath, catalog, cleanBase).meta.canonicalUrl) issues.push({
+				id: `canonical-missing-${art.id}`,
+				category: "missing_canonical",
+				severity: "critical",
+				affectedUrl: artPath,
+				entityType: "article",
+				entityId: art.id,
+				title: `Missing resolved canonical URL on "${art.title}"`,
+				detail: "SSR metadata resolution failed to emit a canonical URL.",
+				recommendation: "Ensure the article has a valid slug and status."
+			});
+		}
+		if (!art.featuredImageAlt || art.featuredImageAlt.trim().length < 3) issues.push({
+			id: `alt-missing-${art.id}`,
+			category: "missing_image_alt",
+			severity: "critical",
+			affectedUrl: artPath,
+			entityType: "article",
+			entityId: art.id,
+			title: `Missing featured image alt text on "${art.title}"`,
+			detail: "Featured images require descriptive alt text for screen readers and Google Image Search.",
+			recommendation: "Add a concise, factual description of the visual subject in the Featured Image Alt field."
+		});
+		const inlineMissingAlt = countImagesWithoutAlt(art.contentHtml);
+		if (inlineMissingAlt > 0) issues.push({
+			id: `inline-alt-${art.id}`,
+			category: "missing_image_alt",
+			severity: "warning",
+			affectedUrl: artPath,
+			entityType: "article",
+			entityId: art.id,
+			title: `${inlineMissingAlt} inline image(s) missing alt attribute in "${art.title}"`,
+			detail: "Inline <img> elements inside article body lack non-empty alt attributes.",
+			recommendation: "Edit the article body HTML to include descriptive alt=\"...\" attributes on every inline image."
+		});
+		const htmlLinks = extractInternalLinksFromHtml(art.contentHtml);
+		for (const targetPath of htmlLinks) if (!isKnownInternalPath(targetPath)) issues.push({
+			id: `broken-html-link-${art.id}-${targetPath}`,
+			category: "broken_link",
+			severity: "critical",
+			affectedUrl: artPath,
+			entityType: "article",
+			entityId: art.id,
+			title: `Broken internal link "${targetPath}" inside "${art.title}"`,
+			detail: `Body anchor points to "${targetPath}", which does not match any live page, article, category, author, or active redirect.`,
+			recommendation: `Update the hyperlink in "${art.title}" or add a 301 redirect from "${targetPath}".`
+		});
+		else if (targetPath.startsWith("/articles/")) {
+			const targetSlug = targetPath.replace("/articles/", "");
+			if (targetSlug !== art.slug) inboundCount.set(targetSlug, (inboundCount.get(targetSlug) || 0) + 1);
+		}
+		for (const linkedSlug of art.internalLinks || []) if (!articleSlugSet.has(linkedSlug)) issues.push({
+			id: `broken-related-slug-${art.id}-${linkedSlug}`,
+			category: "broken_link",
+			severity: "warning",
+			affectedUrl: artPath,
+			entityType: "article",
+			entityId: art.id,
+			title: `Broken related-article slug "${linkedSlug}" on "${art.title}"`,
+			detail: `Related internal link references unknown article slug "${linkedSlug}".`,
+			recommendation: "Remove the stale slug from Related Internal Links or publish the referenced article."
+		});
+		else if (linkedSlug !== art.slug) inboundCount.set(linkedSlug, (inboundCount.get(linkedSlug) || 0) + 1);
+		if (isPublic) {
+			if (art.noIndex && art.featured) issues.push({
+				id: `noindex-featured-${art.id}`,
+				category: "indexing_directive",
+				severity: "critical",
+				affectedUrl: artPath,
+				entityType: "article",
+				entityId: art.id,
+				title: `Featured article "${art.title}" is set to noindex`,
+				detail: "Featured front-page reporting is blocked from Google Search and excluded from sitemap.xml.",
+				recommendation: "Uncheck \"Exclude from search indexing (noindex)\" unless this piece must stay hidden."
+			});
+			else if (art.noIndex) issues.push({
+				id: `noindex-public-${art.id}`,
+				category: "indexing_directive",
+				severity: "info",
+				affectedUrl: artPath,
+				entityType: "article",
+				entityId: art.id,
+				title: `Published article "${art.title}" has noindex enabled`,
+				detail: "This live article currently outputs <meta name=\"robots\" content=\"noindex, nofollow\">.",
+				recommendation: "Verify that excluding this public article from search engines is intentional."
+			});
+			const resolved = resolvePageSeoMeta(artPath, catalog, cleanBase);
+			const hasNewsArticle = resolved.meta.jsonLd.some((s) => s["@type"] === "NewsArticle");
+			const hasBreadcrumb = resolved.meta.jsonLd.some((s) => s["@type"] === "BreadcrumbList");
+			if (!hasNewsArticle || !hasBreadcrumb || !art.featuredImageUrl || !art.authorName) issues.push({
+				id: `schema-incomplete-${art.id}`,
+				category: "missing_structured_data",
+				severity: "critical",
+				affectedUrl: artPath,
+				entityType: "article",
+				entityId: art.id,
+				title: `Incomplete JSON-LD structured data on "${art.title}"`,
+				detail: "NewsArticle rich result schema requires featured image, author attribution, and valid BreadcrumbList.",
+				recommendation: "Verify featured image URL and author assignment are populated."
+			});
+		}
+		if (!categorySlugSet.has(art.categorySlug)) issues.push({
+			id: `orphan-cat-${art.id}`,
+			category: "orphaned_article",
+			severity: "warning",
+			affectedUrl: artPath,
+			entityType: "article",
+			entityId: art.id,
+			title: `Article "${art.title}" references missing category "${art.categorySlug}"`,
+			detail: "Category page crawlers cannot discover this article via section archives.",
+			recommendation: "Assign this article to an existing active category."
+		});
+	}
+	for (const art of catalog.articles) if (isArticlePubliclyVisible(art, nowIso) && (inboundCount.get(art.slug) || 0) === 0) issues.push({
+		id: `orphan-links-${art.id}`,
+		category: "orphaned_article",
+		severity: "warning",
+		affectedUrl: `/articles/${art.slug}`,
+		entityType: "article",
+		entityId: art.id,
+		title: `Orphaned article "${art.title}" has 0 inbound internal links`,
+		detail: "No other article currently links to this piece via body HTML or Related Internal Links.",
+		recommendation: "Add a contextual link or Related Internal Link from a related dispatch to strengthen crawl equity."
+	});
+	for (const cat of catalog.categories) {
+		const catPath = `/category/${cat.slug}`;
+		if (!cat.seoTitle || cat.seoTitle.trim().length < 5) issues.push({
+			id: `cat-title-${cat.id}`,
+			category: "missing_seo_title",
+			severity: "warning",
+			affectedUrl: catPath,
+			entityType: "category",
+			entityId: cat.id,
+			title: `Missing category SEO title on "${cat.name}"`,
+			detail: "Category landing pages benefit from descriptive titles targeting topical search intent.",
+			recommendation: "Set a clear SEO title under Categories in the Admin Studio."
+		});
+		if (!cat.seoDescription || cat.seoDescription.trim().length < 30) issues.push({
+			id: `cat-desc-${cat.id}`,
+			category: "missing_meta_description",
+			severity: "warning",
+			affectedUrl: catPath,
+			entityType: "category",
+			entityId: cat.id,
+			title: `Short or missing category meta description on "${cat.name}"`,
+			detail: "Category descriptions under 30 characters provide weak SERP context.",
+			recommendation: "Expand the category SEO description to 100-155 characters."
+		});
+	}
+	for (const [dupTitle, entries] of titleMap.entries()) if (entries.length > 1) issues.push({
+		id: `dup-title-${entries.map((e) => e.id).join("-")}`,
+		category: "duplicate_metadata",
+		severity: "critical",
+		affectedUrl: entries.map((e) => e.url).join(", "),
+		entityType: "article",
+		entityId: entries[0].id,
+		title: `Duplicate SEO title detected across ${entries.length} articles`,
+		detail: `Shared title "${dupTitle}" appears on: ${entries.map((e) => e.url).join(", ")}.`,
+		recommendation: "Give each article a distinct SEO title to prevent keyword cannibalization."
+	});
+	for (const [dupDesc, entries] of descMap.entries()) if (entries.length > 1) issues.push({
+		id: `dup-desc-${entries.map((e) => e.id).join("-")}`,
+		category: "duplicate_metadata",
+		severity: "warning",
+		affectedUrl: entries.map((e) => e.url).join(", "),
+		entityType: "article",
+		entityId: entries[0].id,
+		title: `Duplicate meta description detected across ${entries.length} articles`,
+		detail: `Multiple URLs share the same meta description (${dupDesc.slice(0, 60)}...).`,
+		recommendation: "Differentiate the meta description for each URL to reflect its unique angle."
+	});
+	for (const [canon, entries] of canonicalMap.entries()) if (entries.length > 1) issues.push({
+		id: `dup-canon-${entries.map((e) => e.id).join("-")}`,
+		category: "missing_canonical",
+		severity: "warning",
+		affectedUrl: entries.map((e) => e.url).join(", "),
+		entityType: "article",
+		entityId: entries[0].id,
+		title: `Multiple articles share canonical override "${canon}"`,
+		detail: `Pages ${entries.map((e) => e.url).join(", ")} all point to the same canonical target.`,
+		recommendation: "Ensure each standalone article uses its own self-referencing canonical URL unless intentionally consolidating duplicates."
+	});
+	for (const red of catalog.redirects) {
+		if (!red.active) continue;
+		const src = normalizePathname(red.sourcePath);
+		const tgtRaw = red.targetPath.trim();
+		const tgt = tgtRaw.startsWith("http") ? tgtRaw : normalizePathname(tgtRaw);
+		if (!tgtRaw.startsWith("http") && src === tgt) issues.push({
+			id: `redirect-self-${red.id}`,
+			category: "broken_redirect",
+			severity: "critical",
+			affectedUrl: src,
+			entityType: "redirect",
+			entityId: red.id,
+			title: `Self-redirect loop on "${src}"`,
+			detail: `Redirect rule "${src} -> ${tgt}" points to itself, causing infinite redirects.`,
+			recommendation: "Update the target path to the final canonical destination or disable the rule."
+		});
+		else if (!tgtRaw.startsWith("http") && activeRedirectMap.has(tgt)) issues.push({
+			id: `redirect-chain-${red.id}`,
+			category: "broken_redirect",
+			severity: "warning",
+			affectedUrl: src,
+			entityType: "redirect",
+			entityId: red.id,
+			title: `Redirect chain detected: "${src}" -> "${tgt}"`,
+			detail: `Target "${tgt}" is itself another active redirect rule.`,
+			recommendation: "Point the source path directly to the final destination URL to eliminate redirect hops."
+		});
+		else if (!tgtRaw.startsWith("http") && !isKnownInternalPath(tgt)) issues.push({
+			id: `redirect-404-${red.id}`,
+			category: "broken_redirect",
+			severity: "critical",
+			affectedUrl: src,
+			entityType: "redirect",
+			entityId: red.id,
+			title: `Broken redirect target "${tgt}" on "${src}"`,
+			detail: `Active ${red.statusCode} redirect resolves to a non-existent internal route (404).`,
+			recommendation: "Update targetPath to a valid live article, category, or page."
+		});
+	}
+	if (!resolvePageSeoMeta("/admin", catalog, cleanBase).meta.robots.includes("noindex")) issues.push({
+		id: "admin-index-leak",
+		category: "indexing_directive",
+		severity: "critical",
+		affectedUrl: "/admin",
+		entityType: "site",
+		title: "Admin dashboard missing noindex directive",
+		detail: "Private admin workspace must always carry noindex, nofollow.",
+		recommendation: "Restore noindex, nofollow on /admin metadata and X-Robots-Tag headers."
+	});
+	if (catalog.seoConfig?.defaultRobots?.toLowerCase().includes("noindex")) issues.push({
+		id: "global-default-noindex",
+		category: "indexing_directive",
+		severity: "critical",
+		affectedUrl: "/",
+		entityType: "site",
+		title: "Global SEO configuration contains accidental noindex",
+		detail: `seoConfig.defaultRobots is set to "${catalog.seoConfig.defaultRobots}", de-indexing public pages.`,
+		recommendation: "Change Default Robots Directive in Site & SEO Settings back to \"index, follow, max-image-preview:large\"."
+	});
+	const locs = [...buildXmlSitemap(catalog.articles, catalog.categories, catalog.authors, cleanBase, nowIso, catalog.seoConfig?.sitemapChangeFreq || "weekly").matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+	const seenLocs = /* @__PURE__ */ new Set();
+	for (const loc of locs) {
+		if (seenLocs.has(loc)) issues.push({
+			id: `sitemap-dup-${loc}`,
+			category: "invalid_sitemap_entry",
+			severity: "critical",
+			affectedUrl: loc,
+			entityType: "sitemap",
+			title: `Duplicate URL in sitemap.xml: ${loc}`,
+			detail: "Duplicate <loc> entries waste crawl budget and indicate colliding slugs.",
+			recommendation: "Ensure every article, category, and author uses a unique slug."
+		});
+		seenLocs.add(loc);
+		if (!loc.startsWith("http://") && !loc.startsWith("https://")) issues.push({
+			id: `sitemap-rel-${loc}`,
+			category: "invalid_sitemap_entry",
+			severity: "critical",
+			affectedUrl: loc,
+			entityType: "sitemap",
+			title: `Non-absolute URL in sitemap.xml: ${loc}`,
+			detail: "XML Sitemap specification requires fully qualified URLs.",
+			recommendation: "Check Publisher Base URL and article canonical URL overrides."
+		});
+	}
+	for (const slug of publicArticleSlugSet) {
+		const art = catalog.articles.find((a) => a.slug === slug);
+		if (art && !art.noIndex) {
+			const expected = art.canonicalUrl && art.canonicalUrl.startsWith("http") ? art.canonicalUrl : `${cleanBase}/articles/${art.slug}`;
+			if (!seenLocs.has(expected)) issues.push({
+				id: `sitemap-missing-${art.id}`,
+				category: "invalid_sitemap_entry",
+				severity: "critical",
+				affectedUrl: `/articles/${art.slug}`,
+				entityType: "sitemap",
+				title: `Indexable article "${art.title}" missing from sitemap.xml`,
+				detail: "Published article was not emitted into the XML sitemap.",
+				recommendation: "Verify article status, slug, and canonical URL configuration."
+			});
+		}
+	}
+	const criticalCount = issues.filter((i) => i.severity === "critical").length;
+	const warningCount = issues.filter((i) => i.severity === "warning").length;
+	const infoCount = issues.filter((i) => i.severity === "info").length;
+	const penalty = criticalCount * 12 + warningCount * 4 + infoCount * 1;
+	return {
+		score: Math.max(0, Math.min(100, 100 - penalty)),
+		totalCheckedUrls: locs.length + catalog.redirects.length,
+		criticalCount,
+		warningCount,
+		infoCount,
+		issues,
+		auditedAt: nowIso
+	};
+}
+// src/components/admin/SeoAuditPanel.tsx
+var CATEGORY_LABELS = {
+	missing_seo_title: "SEO Titles",
+	missing_meta_description: "Meta Descriptions",
+	duplicate_metadata: "Duplicate Metadata",
+	missing_canonical: "Canonical URLs",
+	broken_link: "Broken Links",
+	missing_image_alt: "Image Alt Text",
+	orphaned_article: "Orphaned Articles",
+	indexing_directive: "Indexing Directives",
+	missing_structured_data: "Structured Data",
+	invalid_sitemap_entry: "Sitemap Integrity",
+	broken_redirect: "Redirects"
+};
+function SeoAuditPanel({ catalog, baseUrl, onEditArticle, onNavigateTab }) {
+	const [auditNonce, setAuditNonce] = useState(0);
+	const [severityFilter, setSeverityFilter] = useState("all");
+	const [categoryFilter, setCategoryFilter] = useState("all");
+	const report = useMemo(() => {
+		return runTechnicalSeoAudit(catalog, baseUrl);
+	}, [
+		catalog,
+		baseUrl,
+		auditNonce
+	]);
+	const filteredIssues = report.issues.filter((issue) => {
+		if (severityFilter !== "all" && issue.severity !== severityFilter) return false;
+		if (categoryFilter !== "all" && issue.category !== categoryFilter) return false;
+		return true;
+	});
+	return /* @__PURE__ */ jsxs("div", {
+		className: "space-y-6",
+		children: [
+			/* @__PURE__ */ jsxs("div", {
+				className: "bg-white border border-[#E5E0D8] p-6 flex flex-wrap items-center justify-between gap-4",
+				children: [/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("h2", {
+					className: "font-serif text-2xl font-bold text-[#141413]",
+					children: "Technical SEO Audit"
+				}), /* @__PURE__ */ jsx("p", {
+					className: "text-sm text-[#57534E]",
+					children: "Live inspection of metadata completeness, canonical URLs, internal links, alt attributes, structured data, redirects, and XML sitemap entries."
+				})] }), /* @__PURE__ */ jsxs("button", {
+					type: "button",
+					onClick: () => setAuditNonce((n) => n + 1),
+					className: "inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-[#141413] text-white hover:bg-[#9A3412] cursor-pointer",
+					children: [/* @__PURE__ */ jsx(RefreshCw, {
+						className: "w-3.5 h-3.5",
+						"aria-hidden": "true"
+					}), "Re-run Audit"]
+				})]
+			}),
+			/* @__PURE__ */ jsxs("div", {
+				className: "grid grid-cols-2 lg:grid-cols-5 gap-4",
+				children: [
+					/* @__PURE__ */ jsxs("div", {
+						className: "bg-white border border-[#E5E0D8] p-5",
+						children: [/* @__PURE__ */ jsx("p", {
+							className: "text-xs text-[#57534E] mb-1",
+							children: "SEO Health Score"
+						}), /* @__PURE__ */ jsxs("p", {
+							className: `text-3xl font-mono font-bold tabular-nums ${report.score >= 85 ? "text-[#14532D]" : report.score >= 60 ? "text-[#D97706]" : "text-[#B91C1C]"}`,
+							children: [report.score, "/100"]
+						})]
+					}),
+					/* @__PURE__ */ jsxs("div", {
+						className: "bg-white border border-[#E5E0D8] p-5",
+						children: [/* @__PURE__ */ jsx("p", {
+							className: "text-xs text-[#57534E] mb-1",
+							children: "URLs & Rules Audited"
+						}), /* @__PURE__ */ jsx("p", {
+							className: "text-2xl font-mono font-semibold tabular-nums text-[#141413]",
+							children: report.totalCheckedUrls
+						})]
+					}),
+					/* @__PURE__ */ jsxs("div", {
+						className: "bg-white border border-[#E5E0D8] p-5",
+						children: [/* @__PURE__ */ jsx("p", {
+							className: "text-xs text-[#B91C1C] mb-1",
+							children: "Critical Issues"
+						}), /* @__PURE__ */ jsx("p", {
+							className: "text-2xl font-mono font-semibold tabular-nums text-[#B91C1C]",
+							children: report.criticalCount
+						})]
+					}),
+					/* @__PURE__ */ jsxs("div", {
+						className: "bg-white border border-[#E5E0D8] p-5",
+						children: [/* @__PURE__ */ jsx("p", {
+							className: "text-xs text-[#B45309] mb-1",
+							children: "Warnings"
+						}), /* @__PURE__ */ jsx("p", {
+							className: "text-2xl font-mono font-semibold tabular-nums text-[#B45309]",
+							children: report.warningCount
+						})]
+					}),
+					/* @__PURE__ */ jsxs("div", {
+						className: "bg-white border border-[#E5E0D8] p-5",
+						children: [/* @__PURE__ */ jsx("p", {
+							className: "text-xs text-[#57534E] mb-1",
+							children: "Notices"
+						}), /* @__PURE__ */ jsx("p", {
+							className: "text-2xl font-mono font-semibold tabular-nums text-[#141413]",
+							children: report.infoCount
+						})]
+					})
+				]
+			}),
+			/* @__PURE__ */ jsxs("div", {
+				className: "flex flex-wrap items-center justify-between gap-3",
+				children: [/* @__PURE__ */ jsx("div", {
+					className: "flex flex-wrap gap-1.5",
+					children: [
+						"all",
+						"critical",
+						"warning",
+						"info"
+					].map((sev) => /* @__PURE__ */ jsx("button", {
+						type: "button",
+						onClick: () => setSeverityFilter(sev),
+						className: `px-3 py-1.5 text-xs font-medium capitalize border cursor-pointer ${severityFilter === sev ? "bg-[#141413] text-white border-[#141413]" : "bg-white text-[#57534E] border-[#D6CEBE]"}`,
+						children: sev
+					}, sev))
+				}), /* @__PURE__ */ jsxs("select", {
+					"aria-label": "Filter by SEO check category",
+					value: categoryFilter,
+					onChange: (e) => setCategoryFilter(e.target.value),
+					className: "px-3 py-1.5 text-xs bg-white border border-[#D6CEBE]",
+					children: [/* @__PURE__ */ jsxs("option", {
+						value: "all",
+						children: [
+							"All Audit Categories (",
+							report.issues.length,
+							")"
+						]
+					}), Object.keys(CATEGORY_LABELS).map((cat) => /* @__PURE__ */ jsxs("option", {
+						value: cat,
+						children: [
+							CATEGORY_LABELS[cat],
+							" (",
+							report.issues.filter((i) => i.category === cat).length,
+							")"
+						]
+					}, cat))]
+				})]
+			}),
+			/* @__PURE__ */ jsx("div", {
+				className: "bg-white border border-[#E5E0D8] divide-y divide-[#E5E0D8]",
+				children: filteredIssues.length === 0 ? /* @__PURE__ */ jsxs("div", {
+					className: "p-8 text-center space-y-2",
+					children: [
+						/* @__PURE__ */ jsx(CheckCircle2, {
+							className: "w-7 h-7 text-[#14532D] mx-auto",
+							"aria-hidden": "true"
+						}),
+						/* @__PURE__ */ jsx("p", {
+							className: "font-serif text-lg font-semibold text-[#141413]",
+							children: "No issues match this filter"
+						}),
+						/* @__PURE__ */ jsxs("p", {
+							className: "text-xs text-[#57534E]",
+							children: [
+								"Checked ",
+								report.totalCheckedUrls,
+								" sitemap URLs and redirect rules at ",
+								report.auditedAt.slice(0, 19).replace("T", " "),
+								" UTC."
+							]
+						})
+					]
+				}) : filteredIssues.map((issue) => {
+					const firstAffectedPath = issue.affectedUrl.split(",")[0].trim();
+					const matchedArticle = issue.entityType === "article" && issue.entityId ? catalog.articles.find((a) => a.id === issue.entityId) : void 0;
+					return /* @__PURE__ */ jsxs("div", {
+						className: "p-5 flex flex-col lg:flex-row lg:items-start justify-between gap-4",
+						children: [/* @__PURE__ */ jsxs("div", {
+							className: "space-y-1.5 max-w-3xl",
+							children: [
+								/* @__PURE__ */ jsxs("div", {
+									className: "flex flex-wrap items-center gap-2 text-[11px] font-mono uppercase",
+									children: [
+										/* @__PURE__ */ jsxs("span", {
+											className: `inline-flex items-center gap-1 font-semibold ${issue.severity === "critical" ? "text-[#B91C1C]" : issue.severity === "warning" ? "text-[#B45309]" : "text-[#1E3A8A]"}`,
+											children: [issue.severity === "critical" ? /* @__PURE__ */ jsx(ShieldAlert, {
+												className: "w-3.5 h-3.5",
+												"aria-hidden": "true"
+											}) : /* @__PURE__ */ jsx(AlertTriangle, {
+												className: "w-3.5 h-3.5",
+												"aria-hidden": "true"
+											}), issue.severity]
+										}),
+										/* @__PURE__ */ jsx("span", {
+											className: "text-[#78716C]",
+											children: "·"
+										}),
+										/* @__PURE__ */ jsx("span", {
+											className: "text-[#57534E]",
+											children: CATEGORY_LABELS[issue.category]
+										}),
+										/* @__PURE__ */ jsx("span", {
+											className: "text-[#78716C]",
+											children: "·"
+										}),
+										/* @__PURE__ */ jsx("span", {
+											className: "text-[#141413] break-all",
+											children: issue.affectedUrl
+										})
+									]
+								}),
+								/* @__PURE__ */ jsx("h3", {
+									className: "font-serif text-base font-semibold text-[#141413]",
+									children: issue.title
+								}),
+								/* @__PURE__ */ jsx("p", {
+									className: "text-xs text-[#44403C]",
+									children: issue.detail
+								}),
+								/* @__PURE__ */ jsxs("p", {
+									className: "text-xs text-[#14532D] font-medium",
+									children: ["Action: ", issue.recommendation]
+								})
+							]
+						}), /* @__PURE__ */ jsxs("div", {
+							className: "flex flex-wrap items-center gap-2 shrink-0",
+							children: [
+								matchedArticle ? /* @__PURE__ */ jsx("button", {
+									type: "button",
+									onClick: () => onEditArticle(matchedArticle.id),
+									className: "px-3 py-1.5 text-xs font-semibold bg-[#141413] text-white hover:bg-[#9A3412] cursor-pointer",
+									children: "Fix in Editor"
+								}) : null,
+								issue.entityType === "category" ? /* @__PURE__ */ jsx("button", {
+									type: "button",
+									onClick: () => onNavigateTab("categories"),
+									className: "px-3 py-1.5 text-xs font-semibold border border-[#141413] cursor-pointer",
+									children: "Edit Category"
+								}) : null,
+								issue.entityType === "redirect" ? /* @__PURE__ */ jsx("button", {
+									type: "button",
+									onClick: () => onNavigateTab("redirects"),
+									className: "px-3 py-1.5 text-xs font-semibold border border-[#141413] cursor-pointer",
+									children: "Inspect Redirects"
+								}) : null,
+								issue.entityType === "site" ? /* @__PURE__ */ jsx("button", {
+									type: "button",
+									onClick: () => onNavigateTab("settings"),
+									className: "px-3 py-1.5 text-xs font-semibold border border-[#141413] cursor-pointer",
+									children: "Open SEO Settings"
+								}) : null,
+								firstAffectedPath.startsWith("/") && issue.entityType !== "redirect" ? /* @__PURE__ */ jsxs(AppLink, {
+									href: firstAffectedPath,
+									className: "inline-flex items-center gap-1 px-3 py-1.5 text-xs border border-[#D6CEBE] hover:border-[#141413]",
+									children: ["Inspect URL", /* @__PURE__ */ jsx(ExternalLink, {
+										className: "w-3 h-3",
+										"aria-hidden": "true"
+									})]
+								}) : null
+							]
+						})]
+					}, issue.id);
+				})
+			})
+		]
+	});
+}
+// src/components/admin/SiteSettingsPanel.tsx
+function SiteSettingsPanel({ siteSettings, seoConfig, authors, onReload }) {
+	const [siteName, setSiteName] = useState(siteSettings.siteName);
+	const [tagline, setTagline] = useState(siteSettings.tagline);
+	const [publisherUrl, setPublisherUrl] = useState(siteSettings.publisherUrl);
+	const [logoUrl, setLogoUrl] = useState(siteSettings.logoUrl);
+	const [defaultAuthorId, setDefaultAuthorId] = useState(siteSettings.defaultAuthorId);
+	const [postsPerPage, setPostsPerPage] = useState(String(siteSettings.postsPerPage));
+	const [ga4MeasurementId, setGa4MeasurementId] = useState(siteSettings.ga4MeasurementId);
+	const [gtmContainerId, setGtmContainerId] = useState(siteSettings.gtmContainerId);
+	const [gscVerificationToken, setGscVerificationToken] = useState(siteSettings.gscVerificationToken);
+	const [consentRequired, setConsentRequired] = useState(siteSettings.consentRequired);
+	const [consentBannerText, setConsentBannerText] = useState(siteSettings.consentBannerText);
+	const [titleTemplate, setTitleTemplate] = useState(seoConfig.titleTemplate);
+	const [defaultTitle, setDefaultTitle] = useState(seoConfig.defaultTitle);
+	const [defaultDescription, setDefaultDescription] = useState(seoConfig.defaultDescription);
+	const [defaultOgImage, setDefaultOgImage] = useState(seoConfig.defaultOgImage);
+	const [defaultRobots, setDefaultRobots] = useState(seoConfig.defaultRobots);
+	const [twitterHandle, setTwitterHandle] = useState(seoConfig.twitterHandle);
+	const [enableOrganizationSchema, setEnableOrganizationSchema] = useState(seoConfig.enableOrganizationSchema);
+	const [enableWebsiteSchema, setEnableWebsiteSchema] = useState(seoConfig.enableWebsiteSchema);
+	const [sitemapChangeFreq, setSitemapChangeFreq] = useState(seoConfig.sitemapChangeFreq);
+	const [saving, setSaving] = useState(false);
+	const [statusMsg, setStatusMsg] = useState("");
+	const [errorMsg, setErrorMsg] = useState("");
+	const handleSave = async (e) => {
+		e.preventDefault();
+		setSaving(true);
+		setStatusMsg("");
+		setErrorMsg("");
+		try {
+			await Promise.all([saveSiteSettings({
+				siteName,
+				tagline,
+				publisherUrl,
+				logoUrl,
+				defaultAuthorId,
+				postsPerPage: Number(postsPerPage) || 9,
+				ga4MeasurementId,
+				gtmContainerId,
+				gscVerificationToken,
+				consentRequired,
+				consentBannerText
+			}), saveSeoConfig({
+				titleTemplate,
+				defaultTitle,
+				defaultDescription,
+				defaultOgImage,
+				defaultRobots,
+				twitterHandle,
+				enableOrganizationSchema,
+				enableWebsiteSchema,
+				sitemapChangeFreq
+			})]);
+			await onReload();
+			setStatusMsg("Site settings, SEO defaults, and analytics integrations saved to Firestore.");
+		} catch (err) {
+			setErrorMsg(err instanceof Error ? err.message : "Unable to save settings.");
+		} finally {
+			setSaving(false);
+		}
+	};
+	return /* @__PURE__ */ jsxs("form", {
+		onSubmit: handleSave,
+		className: "space-y-8",
+		children: [
+			errorMsg ? /* @__PURE__ */ jsx("div", {
+				role: "alert",
+				className: "p-3.5 bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#B91C1C]",
+				children: errorMsg
+			}) : null,
+			statusMsg ? /* @__PURE__ */ jsx("div", {
+				role: "status",
+				className: "p-3.5 bg-[#F0FDF4] border border-[#BBF7D0] text-xs text-[#14532D] font-medium",
+				children: statusMsg
+			}) : null,
+			/* @__PURE__ */ jsxs("div", {
+				className: "grid grid-cols-1 lg:grid-cols-2 gap-8",
+				children: [/* @__PURE__ */ jsxs("div", {
+					className: "bg-white border border-[#E5E0D8] p-6 space-y-4",
+					children: [
+						/* @__PURE__ */ jsx("h2", {
+							className: "font-serif text-xl font-semibold text-[#141413]",
+							children: "Site Settings & Analytics"
+						}),
+						/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("label", {
+							className: "block text-xs font-medium mb-1",
+							children: "Publication Name"
+						}), /* @__PURE__ */ jsx("input", {
+							type: "text",
+							required: true,
+							value: siteName,
+							onChange: (e) => setSiteName(e.target.value),
+							className: "w-full px-3 py-2 text-sm border border-[#D6CEBE]"
+						})] }),
+						/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("label", {
+							className: "block text-xs font-medium mb-1",
+							children: "Editorial Tagline"
+						}), /* @__PURE__ */ jsx("input", {
+							type: "text",
+							required: true,
+							value: tagline,
+							onChange: (e) => setTagline(e.target.value),
+							className: "w-full px-3 py-2 text-sm border border-[#D6CEBE]"
+						})] }),
+						/* @__PURE__ */ jsxs("div", {
+							className: "grid grid-cols-1 sm:grid-cols-2 gap-3",
+							children: [/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("label", {
+								className: "block text-xs font-medium mb-1",
+								children: "Publisher Canonical Origin"
+							}), /* @__PURE__ */ jsx("input", {
+								type: "url",
+								value: publisherUrl,
+								onChange: (e) => setPublisherUrl(e.target.value),
+								className: "w-full px-3 py-2 text-xs font-mono border border-[#D6CEBE]"
+							})] }), /* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("label", {
+								className: "block text-xs font-medium mb-1",
+								children: "Articles Per Page"
+							}), /* @__PURE__ */ jsx("input", {
+								type: "number",
+								min: 3,
+								max: 50,
+								value: postsPerPage,
+								onChange: (e) => setPostsPerPage(e.target.value),
+								className: "w-full px-3 py-2 text-xs font-mono border border-[#D6CEBE]"
+							})] })]
+						}),
+						/* @__PURE__ */ jsxs("div", {
+							className: "grid grid-cols-1 sm:grid-cols-2 gap-3",
+							children: [/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("label", {
+								className: "block text-xs font-medium mb-1",
+								children: "Default Author"
+							}), /* @__PURE__ */ jsx("select", {
+								value: defaultAuthorId,
+								onChange: (e) => setDefaultAuthorId(e.target.value),
+								className: "w-full px-3 py-2 text-xs border border-[#D6CEBE]",
+								children: authors.map((a) => /* @__PURE__ */ jsx("option", {
+									value: a.id,
+									children: a.name
+								}, a.id))
+							})] }), /* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("label", {
+								className: "block text-xs font-medium mb-1",
+								children: "Organization Logo URL"
+							}), /* @__PURE__ */ jsx("input", {
+								type: "text",
+								value: logoUrl,
+								onChange: (e) => setLogoUrl(e.target.value),
+								className: "w-full px-3 py-2 text-xs font-mono border border-[#D6CEBE]"
+							})] })]
+						}),
+						/* @__PURE__ */ jsxs("div", {
+							className: "pt-4 border-t border-[#E5E0D8] space-y-3",
+							children: [
+								/* @__PURE__ */ jsx("h3", {
+									className: "font-serif text-base font-semibold text-[#141413]",
+									children: "Google Analytics 4, Tag Manager & Search Console"
+								}),
+								/* @__PURE__ */ jsxs("div", {
+									className: "grid grid-cols-1 sm:grid-cols-2 gap-3",
+									children: [/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("label", {
+										htmlFor: "ga4-id",
+										className: "block text-xs font-medium mb-1",
+										children: "GA4 Measurement ID"
+									}), /* @__PURE__ */ jsx("input", {
+										id: "ga4-id",
+										type: "text",
+										value: ga4MeasurementId,
+										onChange: (e) => setGa4MeasurementId(e.target.value),
+										placeholder: "G-XXXXXXXXXX",
+										className: "w-full px-3 py-2 text-xs font-mono border border-[#D6CEBE]"
+									})] }), /* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("label", {
+										htmlFor: "gtm-id",
+										className: "block text-xs font-medium mb-1",
+										children: "Google Tag Manager ID (optional)"
+									}), /* @__PURE__ */ jsx("input", {
+										id: "gtm-id",
+										type: "text",
+										value: gtmContainerId,
+										onChange: (e) => setGtmContainerId(e.target.value),
+										placeholder: "GTM-XXXXXXX",
+										className: "w-full px-3 py-2 text-xs font-mono border border-[#D6CEBE]"
+									})] })]
+								}),
+								/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("label", {
+									htmlFor: "gsc-token",
+									className: "block text-xs font-medium mb-1",
+									children: "Google Search Console Verification Meta Content"
+								}), /* @__PURE__ */ jsx("input", {
+									id: "gsc-token",
+									type: "text",
+									value: gscVerificationToken,
+									onChange: (e) => setGscVerificationToken(e.target.value),
+									placeholder: "Paste content token from Google Search Console HTML tag method",
+									className: "w-full px-3 py-2 text-xs font-mono border border-[#D6CEBE]"
+								})] }),
+								/* @__PURE__ */ jsxs("label", {
+									className: "flex items-center gap-2 text-xs font-medium cursor-pointer pt-1",
+									children: [/* @__PURE__ */ jsx("input", {
+										type: "checkbox",
+										checked: consentRequired,
+										onChange: (e) => setConsentRequired(e.target.checked)
+									}), "Require explicit visitor consent before loading GA4 / GTM tracking scripts"]
+								}),
+								/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("label", {
+									className: "block text-xs font-medium mb-1",
+									children: "Consent Notice Text"
+								}), /* @__PURE__ */ jsx("textarea", {
+									rows: 2,
+									value: consentBannerText,
+									onChange: (e) => setConsentBannerText(e.target.value),
+									className: "w-full px-3 py-2 text-xs border border-[#D6CEBE]"
+								})] })
+							]
+						})
+					]
+				}), /* @__PURE__ */ jsxs("div", {
+					className: "bg-white border border-[#E5E0D8] p-6 space-y-4",
+					children: [
+						/* @__PURE__ */ jsx("h2", {
+							className: "font-serif text-xl font-semibold text-[#141413]",
+							children: "Global SEO Configuration"
+						}),
+						/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("label", {
+							className: "block text-xs font-medium mb-1",
+							children: "Title Template"
+						}), /* @__PURE__ */ jsx("input", {
+							type: "text",
+							value: titleTemplate,
+							onChange: (e) => setTitleTemplate(e.target.value),
+							className: "w-full px-3 py-2 text-xs font-mono border border-[#D6CEBE]"
+						})] }),
+						/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("label", {
+							className: "block text-xs font-medium mb-1",
+							children: "Homepage Default Title"
+						}), /* @__PURE__ */ jsx("input", {
+							type: "text",
+							value: defaultTitle,
+							onChange: (e) => setDefaultTitle(e.target.value),
+							className: "w-full px-3 py-2 text-sm border border-[#D6CEBE]"
+						})] }),
+						/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("label", {
+							className: "block text-xs font-medium mb-1",
+							children: "Default Meta Description"
+						}), /* @__PURE__ */ jsx("textarea", {
+							rows: 3,
+							value: defaultDescription,
+							onChange: (e) => setDefaultDescription(e.target.value),
+							className: "w-full px-3 py-2 text-sm border border-[#D6CEBE]"
+						})] }),
+						/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("label", {
+							className: "block text-xs font-medium mb-1",
+							children: "Default Open Graph Image URL"
+						}), /* @__PURE__ */ jsx("input", {
+							type: "text",
+							value: defaultOgImage,
+							onChange: (e) => setDefaultOgImage(e.target.value),
+							className: "w-full px-3 py-2 text-xs font-mono border border-[#D6CEBE]"
+						})] }),
+						/* @__PURE__ */ jsxs("div", {
+							className: "grid grid-cols-1 sm:grid-cols-2 gap-3",
+							children: [/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("label", {
+								className: "block text-xs font-medium mb-1",
+								children: "Default Robots Directive"
+							}), /* @__PURE__ */ jsx("input", {
+								type: "text",
+								value: defaultRobots,
+								onChange: (e) => setDefaultRobots(e.target.value),
+								className: "w-full px-3 py-2 text-xs font-mono border border-[#D6CEBE]"
+							})] }), /* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("label", {
+								className: "block text-xs font-medium mb-1",
+								children: "X / Twitter Handle"
+							}), /* @__PURE__ */ jsx("input", {
+								type: "text",
+								value: twitterHandle,
+								onChange: (e) => setTwitterHandle(e.target.value),
+								className: "w-full px-3 py-2 text-xs font-mono border border-[#D6CEBE]"
+							})] })]
+						}),
+						/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("label", {
+							className: "block text-xs font-medium mb-1",
+							children: "Sitemap Article Change Frequency"
+						}), /* @__PURE__ */ jsxs("select", {
+							value: sitemapChangeFreq,
+							onChange: (e) => setSitemapChangeFreq(e.target.value),
+							className: "w-full px-3 py-2 text-xs border border-[#D6CEBE]",
+							children: [
+								/* @__PURE__ */ jsx("option", {
+									value: "hourly",
+									children: "hourly"
+								}),
+								/* @__PURE__ */ jsx("option", {
+									value: "daily",
+									children: "daily"
+								}),
+								/* @__PURE__ */ jsx("option", {
+									value: "weekly",
+									children: "weekly"
+								}),
+								/* @__PURE__ */ jsx("option", {
+									value: "monthly",
+									children: "monthly"
+								})
+							]
+						})] }),
+						/* @__PURE__ */ jsxs("div", {
+							className: "space-y-2 pt-2",
+							children: [/* @__PURE__ */ jsxs("label", {
+								className: "flex items-center gap-2 text-xs font-medium cursor-pointer",
+								children: [/* @__PURE__ */ jsx("input", {
+									type: "checkbox",
+									checked: enableOrganizationSchema,
+									onChange: (e) => setEnableOrganizationSchema(e.target.checked)
+								}), "Emit Organization JSON-LD Schema across public pages"]
+							}), /* @__PURE__ */ jsxs("label", {
+								className: "flex items-center gap-2 text-xs font-medium cursor-pointer",
+								children: [/* @__PURE__ */ jsx("input", {
+									type: "checkbox",
+									checked: enableWebsiteSchema,
+									onChange: (e) => setEnableWebsiteSchema(e.target.checked)
+								}), "Emit WebSite SearchAction JSON-LD Schema on Homepage"]
+							})]
+						}),
+						/* @__PURE__ */ jsx("div", {
+							className: "pt-4 border-t border-[#E5E0D8]",
+							children: /* @__PURE__ */ jsx("button", {
+								type: "submit",
+								disabled: saving,
+								className: "px-6 py-2.5 text-xs font-semibold bg-[#141413] text-white hover:bg-[#9A3412] cursor-pointer",
+								children: saving ? "Saving Configuration..." : "Save Site & SEO Settings"
+							})
+						})
 					]
 				})]
 			})
@@ -1918,11 +3513,14 @@ function AdminPage() {
 	const [statusFilter, setStatusFilter] = useState("all");
 	const [searchTerm, setSearchTerm] = useState("");
 	const [editingArticle, setEditingArticle] = useState(void 0);
+	const { baseUrl } = useRouter();
 	const [articles, setArticles] = useState([]);
 	const [categories, setCategories] = useState([]);
 	const [tags, setTags] = useState([]);
 	const [authors, setAuthors] = useState([]);
 	const [redirects, setRedirects] = useState([]);
+	const [siteSettings, setSiteSettings] = useState(SEED_SITE_SETTINGS);
+	const [seoConfig, setSeoConfig] = useState(SEED_SEO_CONFIG);
 	const [mediaAssets, setMediaAssets] = useState([]);
 	const [subscribers, setSubscribers] = useState([]);
 	const [messages, setMessages] = useState([]);
@@ -1956,6 +3554,8 @@ function AdminPage() {
 			setTags(pubCatalog.tags);
 			setAuthors(pubCatalog.authors);
 			setRedirects(pubCatalog.redirects);
+			if (pubCatalog.siteSettings) setSiteSettings(pubCatalog.siteSettings);
+			if (pubCatalog.seoConfig) setSeoConfig(pubCatalog.seoConfig);
 			setMediaAssets(mediaList);
 			setSubscribers(inbox.subscribers);
 			setMessages(inbox.messages);
@@ -2093,6 +3693,16 @@ function AdminPage() {
 	const publishedCount = articles.filter((a) => a.status === "published").length;
 	const scheduledCount = articles.filter((a) => a.status === "scheduled").length;
 	const draftCount = articles.filter((a) => a.status === "draft").length;
+	const adminCatalog = {
+		articles,
+		categories,
+		tags,
+		authors,
+		redirects,
+		siteSettings,
+		seoConfig
+	};
+	const seoAuditSummary = runTechnicalSeoAudit(adminCatalog, baseUrl);
 	return /* @__PURE__ */ jsxs("div", {
 		className: "min-h-screen bg-[#F5F2EC] text-[#141413] flex flex-col lg:flex-row",
 		children: [/* @__PURE__ */ jsxs("aside", {
@@ -2121,6 +3731,16 @@ function AdminPage() {
 							id: "articles",
 							label: "Articles",
 							icon: FileText
+						},
+						{
+							id: "audit",
+							label: "SEO Audit",
+							icon: ShieldCheck
+						},
+						{
+							id: "settings",
+							label: "Site & Analytics",
+							icon: Settings
 						},
 						{
 							id: "categories",
@@ -2299,11 +3919,23 @@ function AdminPage() {
 							}) : null,
 							/* @__PURE__ */ jsxs("div", {
 								className: "bg-white border border-[#E5E0D8] p-6",
-								children: [/* @__PURE__ */ jsx("h2", {
-									className: "font-serif text-lg font-semibold mb-4",
-									children: "Technical SEO & Indexing Endpoints"
+								children: [/* @__PURE__ */ jsxs("div", {
+									className: "flex flex-wrap items-center justify-between gap-2 mb-4",
+									children: [/* @__PURE__ */ jsx("h2", {
+										className: "font-serif text-lg font-semibold",
+										children: "Technical SEO & Analytics Readiness"
+									}), /* @__PURE__ */ jsxs("button", {
+										type: "button",
+										onClick: () => setTab("audit"),
+										className: "text-xs font-semibold text-[#9A3412] hover:underline cursor-pointer",
+										children: [
+											"Open Full SEO Audit (",
+											seoAuditSummary.score,
+											"/100) →"
+										]
+									})]
 								}), /* @__PURE__ */ jsxs("div", {
-									className: "grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs",
+									className: "grid grid-cols-1 sm:grid-cols-4 gap-4 text-xs",
 									children: [
 										/* @__PURE__ */ jsxs("div", {
 											className: "p-4 bg-[#FBF9F5] border border-[#E5E0D8]",
@@ -2339,6 +3971,16 @@ function AdminPage() {
 											}), /* @__PURE__ */ jsx("p", {
 												className: "font-mono text-[#14532D]",
 												children: "noindex, nofollow active"
+											})]
+										}),
+										/* @__PURE__ */ jsxs("div", {
+											className: "p-4 bg-[#FBF9F5] border border-[#E5E0D8]",
+											children: [/* @__PURE__ */ jsx("p", {
+												className: "font-semibold mb-1",
+												children: "GA4 / Search Console"
+											}), /* @__PURE__ */ jsx("p", {
+												className: "font-mono text-[#57534E]",
+												children: siteSettings.ga4MeasurementId || siteSettings.gtmContainerId || "Not configured"
 											})]
 										})
 									]
@@ -2469,6 +4111,24 @@ function AdminPage() {
 								})]
 							})
 						})]
+					}) : null,
+					editingArticle === void 0 && tab === "audit" ? /* @__PURE__ */ jsx(SeoAuditPanel, {
+						catalog: adminCatalog,
+						baseUrl,
+						onEditArticle: (articleId) => {
+							const found = articles.find((a) => a.id === articleId);
+							if (found) {
+								setTab("articles");
+								setEditingArticle(found);
+							}
+						},
+						onNavigateTab: (targetTab) => setTab(targetTab)
+					}) : null,
+					editingArticle === void 0 && tab === "settings" ? /* @__PURE__ */ jsx(SiteSettingsPanel, {
+						siteSettings,
+						seoConfig,
+						authors,
+						onReload: loadAdminData
 					}) : null,
 					editingArticle === void 0 && tab === "categories" ? /* @__PURE__ */ jsx(CategoriesManager, {
 						categories,

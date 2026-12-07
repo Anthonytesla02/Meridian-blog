@@ -2,61 +2,9 @@ import { renderToString } from "react-dom/server";
 import React, { Suspense, createContext, useCallback, useContext, useEffect, useState } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { ArrowRight, Check, ChevronRight, Link2, Mail, Menu, Search, Share2, X } from "lucide-react";
-import { Timestamp, collection, doc, getDocs, getFirestore, limit, query, serverTimestamp, setDoc, where } from "firebase/firestore";
+import { Timestamp, collection, doc, getDoc, getDocs, getFirestore, limit, query, serverTimestamp, setDoc, where } from "firebase/firestore";
 import { getApp, getApps, initializeApp } from "firebase/app";
 import { GoogleAuthProvider, getAuth, signInWithPopup, signOut } from "firebase/auth";
-// src/components/ErrorBoundary.tsx
-var ErrorBoundary = class extends React.Component {
-	constructor(props) {
-		super(props);
-		this.state = {
-			hasError: false,
-			errorMessage: ""
-		};
-	}
-	static getDerivedStateFromError(error) {
-		return {
-			hasError: true,
-			errorMessage: error.message || "An unexpected rendering error occurred."
-		};
-	}
-	render() {
-		if (this.state.hasError) return /* @__PURE__ */ jsx("div", {
-			className: "min-h-screen bg-[#FBF9F5] text-[#141413] flex items-center justify-center px-6 py-16",
-			children: /* @__PURE__ */ jsxs("div", {
-				className: "max-w-lg w-full border border-[#E5E0D8] bg-white p-8",
-				children: [
-					/* @__PURE__ */ jsx("p", {
-						className: "text-xs uppercase tracking-widest text-[#9A3412] mb-2",
-						children: "System Notice"
-					}),
-					/* @__PURE__ */ jsx("h1", {
-						className: "font-serif text-2xl font-semibold mb-3",
-						children: "Unable to load this section"
-					}),
-					/* @__PURE__ */ jsx("p", {
-						className: "text-sm text-[#57534E] leading-relaxed mb-6",
-						children: "A data or permission issue interrupted rendering. Reload the page or return to the homepage."
-					}),
-					/* @__PURE__ */ jsxs("div", {
-						className: "flex items-center gap-4",
-						children: [/* @__PURE__ */ jsx("a", {
-							href: "/",
-							className: "px-4 py-2 text-sm font-medium bg-[#141413] text-white hover:bg-[#292524] transition-colors",
-							children: "Return Home"
-						}), /* @__PURE__ */ jsx("button", {
-							type: "button",
-							onClick: () => window.location.reload(),
-							className: "px-4 py-2 text-sm font-medium border border-[#D6CEBE] text-[#141413] hover:bg-[#F5F2EC] transition-colors",
-							children: "Reload"
-						})]
-					})
-				]
-			})
-		});
-		return this.props.children;
-	}
-};
 // src/lib/sanitize.ts
 var ALLOWED_TAGS = /* @__PURE__ */ new Set([
 	"p",
@@ -130,8 +78,6 @@ function stripHtmlToText(html) {
 }
 // src/lib/seo.ts
 var SITE_NAME = "Meridian Review";
-var SITE_TAGLINE = "Independent Journalism on Technology, Policy & Civic Systems";
-var SITE_DEFAULT_DESCRIPTION = "Reporting and structural analysis on semiconductors, clean energy grids, urban transit, and digital civic infrastructure.";
 var DEFAULT_OG_IMAGE = "/src/assets/images/hero_semiconductor_cleanroom_1796664437994.jpg";
 function buildSlug(input) {
 	return (input || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 120);
@@ -150,25 +96,27 @@ function normalizePathname(pathname) {
 	if (clean.length > 1 && clean.endsWith("/")) return clean.slice(0, -1);
 	return clean;
 }
-function buildOrganizationJsonLd(baseUrl) {
+function buildOrganizationJsonLd(baseUrl, siteSettings, seoConfig) {
+	const logoRel = siteSettings?.logoUrl || "/src/assets/images/hero_semiconductor_cleanroom_1796664437994.jpg";
+	const logoAbs = logoRel.startsWith("http") ? logoRel : `${baseUrl}${logoRel}`;
 	return {
 		"@context": "https://schema.org",
 		"@type": "Organization",
-		name: SITE_NAME,
+		name: siteSettings?.siteName || "Meridian Review",
 		url: baseUrl,
-		description: SITE_DEFAULT_DESCRIPTION,
+		description: seoConfig?.defaultDescription || "Reporting and structural analysis on semiconductors, clean energy grids, urban transit, and digital civic infrastructure.",
 		logo: {
 			"@type": "ImageObject",
-			url: `${baseUrl}${DEFAULT_OG_IMAGE}`
+			url: logoAbs
 		},
 		sameAs: ["https://x.com/meridianreview", "https://www.linkedin.com/company/meridian-review"]
 	};
 }
-function buildWebsiteJsonLd(baseUrl) {
+function buildWebsiteJsonLd(baseUrl, siteSettings) {
 	return {
 		"@context": "https://schema.org",
 		"@type": "WebSite",
-		name: SITE_NAME,
+		name: siteSettings?.siteName || "Meridian Review",
 		url: baseUrl,
 		potentialAction: {
 			"@type": "SearchAction",
@@ -189,8 +137,10 @@ function buildBreadcrumbJsonLd(items, baseUrl) {
 		}))
 	};
 }
-function buildArticleJsonLd(article, author, baseUrl) {
+function buildArticleJsonLd(article, author, baseUrl, siteSettings) {
 	const imageUrl = article.featuredImageUrl.startsWith("http") ? article.featuredImageUrl : `${baseUrl}${article.featuredImageUrl}`;
+	const logoRel = siteSettings?.logoUrl || "/src/assets/images/hero_semiconductor_cleanroom_1796664437994.jpg";
+	const logoAbs = logoRel.startsWith("http") ? logoRel : `${baseUrl}${logoRel}`;
 	return {
 		"@context": "https://schema.org",
 		"@type": "NewsArticle",
@@ -210,10 +160,10 @@ function buildArticleJsonLd(article, author, baseUrl) {
 		},
 		publisher: {
 			"@type": "Organization",
-			name: SITE_NAME,
+			name: siteSettings?.siteName || "Meridian Review",
 			logo: {
 				"@type": "ImageObject",
-				url: `${baseUrl}${DEFAULT_OG_IMAGE}`
+				url: logoAbs
 			}
 		},
 		articleSection: article.categoryName
@@ -226,36 +176,51 @@ function resolvePageSeoMeta(urlPath, catalog, baseUrl) {
 	const pathname = normalizePathname(urlPath.split("?")[0] || "/");
 	const queryString = urlPath.includes("?") ? urlPath.slice(urlPath.indexOf("?")) : "";
 	const searchParams = new URLSearchParams(queryString);
-	if (pathname === "/") return {
-		statusCode: 200,
-		meta: {
-			title: `${SITE_NAME} – ${SITE_TAGLINE}`,
-			description: SITE_DEFAULT_DESCRIPTION,
-			canonicalUrl: `${baseUrl}/`,
-			robots: "index, follow, max-image-preview:large",
-			ogType: "website",
-			ogImage: `${baseUrl}${DEFAULT_OG_IMAGE}`,
-			ogImageAlt: "Meridian Review lead editorial feature",
-			jsonLd: [buildOrganizationJsonLd(baseUrl), buildWebsiteJsonLd(baseUrl)]
-		}
-	};
+	const siteSettings = catalog.siteSettings;
+	const seoConfig = catalog.seoConfig;
+	const siteName = siteSettings?.siteName || "Meridian Review";
+	const defaultDesc = seoConfig?.defaultDescription || "Reporting and structural analysis on semiconductors, clean energy grids, urban transit, and digital civic infrastructure.";
+	const defaultOgRel = seoConfig?.defaultOgImage || "/src/assets/images/hero_semiconductor_cleanroom_1796664437994.jpg";
+	const defaultOgAbs = defaultOgRel.startsWith("http") ? defaultOgRel : `${baseUrl}${defaultOgRel}`;
+	const defaultRobots = seoConfig?.defaultRobots || "index, follow, max-image-preview:large";
+	const gscVerificationToken = siteSettings?.gscVerificationToken && /^[a-zA-Z0-9_-]+$/.test(siteSettings.gscVerificationToken) ? siteSettings.gscVerificationToken : void 0;
+	if (pathname === "/") {
+		const homeJsonLd = [];
+		if (seoConfig?.enableOrganizationSchema !== false) homeJsonLd.push(buildOrganizationJsonLd(baseUrl, siteSettings, seoConfig));
+		if (seoConfig?.enableWebsiteSchema !== false) homeJsonLd.push(buildWebsiteJsonLd(baseUrl, siteSettings));
+		return {
+			statusCode: 200,
+			meta: {
+				title: seoConfig?.defaultTitle || `${siteName} – ${siteSettings?.tagline || "Independent Journalism on Technology, Policy & Civic Systems"}`,
+				description: defaultDesc,
+				canonicalUrl: `${baseUrl}/`,
+				robots: defaultRobots,
+				ogType: "website",
+				ogImage: defaultOgAbs,
+				ogImageAlt: `${siteName} lead editorial feature`,
+				gscVerificationToken,
+				jsonLd: homeJsonLd
+			}
+		};
+	}
 	if (pathname.startsWith("/category/")) {
 		const slug = pathname.replace("/category/", "");
 		const category = catalog.categories.find((c) => c.slug === slug);
-		if (!category) return notFoundMeta(pathname, baseUrl);
+		if (!category) return notFoundMeta(pathname, baseUrl, siteName);
 		const pageNum = Math.max(1, Number(searchParams.get("page") || "1") || 1);
 		const canonical = pageNum > 1 ? `${baseUrl}/category/${category.slug}?page=${pageNum}` : `${baseUrl}/category/${category.slug}`;
 		return {
 			statusCode: 200,
 			meta: {
-				title: `${category.seoTitle || category.name} – ${SITE_NAME}`,
+				title: `${category.seoTitle || category.name} – ${siteName}`,
 				description: category.seoDescription || category.description,
 				canonicalUrl: canonical,
-				robots: "index, follow, max-image-preview:large",
+				robots: defaultRobots,
 				ogType: "website",
-				ogImage: `${baseUrl}${DEFAULT_OG_IMAGE}`,
-				ogImageAlt: `${category.name} coverage at ${SITE_NAME}`,
-				jsonLd: [buildOrganizationJsonLd(baseUrl), buildBreadcrumbJsonLd([{
+				ogImage: defaultOgAbs,
+				ogImageAlt: `${category.name} coverage at ${siteName}`,
+				gscVerificationToken,
+				jsonLd: [buildOrganizationJsonLd(baseUrl, siteSettings, seoConfig), buildBreadcrumbJsonLd([{
 					name: "Home",
 					path: "/"
 				}, {
@@ -268,17 +233,17 @@ function resolvePageSeoMeta(urlPath, catalog, baseUrl) {
 	if (pathname.startsWith("/articles/")) {
 		const slug = pathname.replace("/articles/", "");
 		const article = catalog.articles.find((a) => a.slug === slug && isArticlePubliclyVisible(a));
-		if (!article) return notFoundMeta(pathname, baseUrl);
+		if (!article) return notFoundMeta(pathname, baseUrl, siteName);
 		const author = catalog.authors.find((au) => au.id === article.authorId || au.slug === article.authorSlug);
 		const canonicalUrl = article.canonicalUrl && article.canonicalUrl.startsWith("http") ? article.canonicalUrl : `${baseUrl}/articles/${article.slug}`;
-		const ogImage = article.featuredImageUrl.startsWith("http") ? article.featuredImageUrl : `${baseUrl}${article.featuredImageUrl || "/src/assets/images/hero_semiconductor_cleanroom_1796664437994.jpg"}`;
+		const ogImage = article.featuredImageUrl.startsWith("http") ? article.featuredImageUrl : `${baseUrl}${article.featuredImageUrl || defaultOgRel}`;
 		return {
 			statusCode: 200,
 			meta: {
-				title: `${article.seoTitle || article.title} – ${SITE_NAME}`,
+				title: `${article.seoTitle || article.title} – ${siteName}`,
 				description: article.seoDescription || article.excerpt,
 				canonicalUrl,
-				robots: article.noIndex ? "noindex, nofollow" : "index, follow, max-image-preview:large",
+				robots: article.noIndex ? "noindex, nofollow" : defaultRobots,
 				ogType: "article",
 				ogImage,
 				ogImageAlt: article.featuredImageAlt || article.title,
@@ -286,7 +251,8 @@ function resolvePageSeoMeta(urlPath, catalog, baseUrl) {
 				modifiedTime: article.updatedAt,
 				authorName: article.authorName,
 				sectionName: article.categoryName,
-				jsonLd: [buildArticleJsonLd(article, author, baseUrl), buildBreadcrumbJsonLd([
+				gscVerificationToken,
+				jsonLd: [buildArticleJsonLd(article, author, baseUrl, siteSettings), buildBreadcrumbJsonLd([
 					{
 						name: "Home",
 						path: "/"
@@ -306,18 +272,19 @@ function resolvePageSeoMeta(urlPath, catalog, baseUrl) {
 	if (pathname.startsWith("/author/")) {
 		const slug = pathname.replace("/author/", "");
 		const author = catalog.authors.find((a) => a.slug === slug);
-		if (!author) return notFoundMeta(pathname, baseUrl);
+		if (!author) return notFoundMeta(pathname, baseUrl, siteName);
 		const ogImage = author.avatarUrl.startsWith("http") ? author.avatarUrl : `${baseUrl}${author.avatarUrl}`;
 		return {
 			statusCode: 200,
 			meta: {
-				title: `${author.name}, ${author.role} – ${SITE_NAME}`,
+				title: `${author.name}, ${author.role} – ${siteName}`,
 				description: author.bio.slice(0, 158),
 				canonicalUrl: `${baseUrl}/author/${author.slug}`,
 				robots: "index, follow",
 				ogType: "profile",
 				ogImage,
 				ogImageAlt: author.avatarAlt || author.name,
+				gscVerificationToken,
 				jsonLd: [{
 					"@context": "https://schema.org",
 					"@type": "Person",
@@ -340,13 +307,14 @@ function resolvePageSeoMeta(urlPath, catalog, baseUrl) {
 		return {
 			statusCode: 200,
 			meta: {
-				title: q ? `Search results for "${q}" – ${SITE_NAME}` : `Search the Archive – ${SITE_NAME}`,
-				description: `Search investigative reporting, policy briefs, and technology dispatches across ${SITE_NAME}.`,
+				title: q ? `Search results for "${q}" – ${siteName}` : `Search the Archive – ${siteName}`,
+				description: `Search investigative reporting, policy briefs, and technology dispatches across ${siteName}.`,
 				canonicalUrl: `${baseUrl}/search`,
 				robots: q ? "noindex, follow" : "index, follow",
 				ogType: "website",
-				ogImage: `${baseUrl}${DEFAULT_OG_IMAGE}`,
-				ogImageAlt: `${SITE_NAME} archive search`,
+				ogImage: defaultOgAbs,
+				ogImageAlt: `${siteName} archive search`,
+				gscVerificationToken,
 				jsonLd: [buildBreadcrumbJsonLd([{
 					name: "Home",
 					path: "/"
@@ -359,24 +327,24 @@ function resolvePageSeoMeta(urlPath, catalog, baseUrl) {
 	}
 	const staticPages = {
 		"/about": {
-			title: `About ${SITE_NAME} – Editorial Mission & Newsroom`,
-			description: `Learn about ${SITE_NAME}'s independent reporting standards, newsroom masthead, and public-interest coverage.`
+			title: `About ${siteName} – Editorial Mission & Newsroom`,
+			description: `Learn about ${siteName}'s independent reporting standards, newsroom masthead, and public-interest coverage.`
 		},
 		"/contact": {
-			title: `Contact the Newsroom – ${SITE_NAME}`,
-			description: `Reach ${SITE_NAME} editors for story tips, corrections, syndication inquiries, and newsletter support.`
+			title: `Contact the Newsroom – ${siteName}`,
+			description: `Reach ${siteName} editors for story tips, corrections, syndication inquiries, and newsletter support.`
 		},
 		"/editorial-policy": {
-			title: `Editorial Policy & Corrections Standards – ${SITE_NAME}`,
-			description: `Read ${SITE_NAME}'s strict standards on source verification, editorial independence, conflicts of interest, and corrections.`
+			title: `Editorial Policy & Corrections Standards – ${siteName}`,
+			description: `Read ${siteName}'s strict standards on source verification, editorial independence, conflicts of interest, and corrections.`
 		},
 		"/privacy-policy": {
-			title: `Privacy Policy – ${SITE_NAME}`,
-			description: `How ${SITE_NAME} collects, protects, and limits reader data across newsletter subscriptions and editorial inquiries.`
+			title: `Privacy Policy – ${siteName}`,
+			description: `How ${siteName} collects, protects, and limits reader data across newsletter subscriptions and editorial inquiries.`
 		},
 		"/terms": {
-			title: `Terms and Conditions – ${SITE_NAME}`,
-			description: `Terms of access, copyright licensing, and acceptable use governing ${SITE_NAME}.`
+			title: `Terms and Conditions – ${siteName}`,
+			description: `Terms of access, copyright licensing, and acceptable use governing ${siteName}.`
 		}
 	};
 	if (staticPages[pathname]) {
@@ -389,9 +357,10 @@ function resolvePageSeoMeta(urlPath, catalog, baseUrl) {
 				canonicalUrl: `${baseUrl}${pathname}`,
 				robots: "index, follow",
 				ogType: "website",
-				ogImage: `${baseUrl}${DEFAULT_OG_IMAGE}`,
-				ogImageAlt: `${SITE_NAME}`,
-				jsonLd: [buildOrganizationJsonLd(baseUrl), buildBreadcrumbJsonLd([{
+				ogImage: defaultOgAbs,
+				ogImageAlt: siteName,
+				gscVerificationToken,
+				jsonLd: [buildOrganizationJsonLd(baseUrl, siteSettings, seoConfig), buildBreadcrumbJsonLd([{
 					name: "Home",
 					path: "/"
 				}, {
@@ -404,29 +373,29 @@ function resolvePageSeoMeta(urlPath, catalog, baseUrl) {
 	if (pathname === "/admin" || pathname.startsWith("/admin/")) return {
 		statusCode: 200,
 		meta: {
-			title: `Editorial Admin Studio – ${SITE_NAME}`,
-			description: `Private editorial management console for ${SITE_NAME}.`,
+			title: `Editorial Admin Studio – ${siteName}`,
+			description: `Private editorial management console for ${siteName}.`,
 			canonicalUrl: `${baseUrl}/admin`,
 			robots: "noindex, nofollow, noarchive",
 			ogType: "website",
-			ogImage: `${baseUrl}${DEFAULT_OG_IMAGE}`,
-			ogImageAlt: `${SITE_NAME} Admin`,
+			ogImage: defaultOgAbs,
+			ogImageAlt: `${siteName} Admin`,
 			jsonLd: []
 		}
 	};
-	return notFoundMeta(pathname, baseUrl);
+	return notFoundMeta(pathname, baseUrl, siteName);
 }
-function notFoundMeta(pathname, baseUrl) {
+function notFoundMeta(pathname, baseUrl, siteName = SITE_NAME) {
 	return {
 		statusCode: 404,
 		meta: {
-			title: `Page Not Found (404) – ${SITE_NAME}`,
-			description: `The requested page at ${pathname} could not be found on ${SITE_NAME}.`,
+			title: `Page Not Found (404) – ${siteName}`,
+			description: `The requested page at ${pathname} could not be found on ${siteName}.`,
 			canonicalUrl: `${baseUrl}${pathname}`,
 			robots: "noindex, follow",
 			ogType: "website",
 			ogImage: `${baseUrl}${DEFAULT_OG_IMAGE}`,
-			ogImageAlt: `${SITE_NAME}`,
+			ogImageAlt: siteName,
 			jsonLd: []
 		}
 	};
@@ -439,10 +408,12 @@ function renderHeadTagsHtml(meta) {
 		meta.sectionName ? `<meta property="article:section" content="${escapeHtml(meta.sectionName)}" />` : "",
 		meta.authorName ? `<meta property="article:author" content="${escapeHtml(meta.authorName)}" />` : ""
 	].filter(Boolean).join("\n    ") : "";
+	const gscTag = meta.gscVerificationToken && /^[a-zA-Z0-9_-]+$/.test(meta.gscVerificationToken) ? `<meta name="google-site-verification" content="${escapeHtml(meta.gscVerificationToken)}" />` : "";
 	return [
 		`<title>${escapeHtml(meta.title)}</title>`,
 		`<meta name="description" content="${escapeHtml(meta.description)}" />`,
 		`<meta name="robots" content="${escapeHtml(meta.robots)}" />`,
+		gscTag,
 		`<link rel="canonical" href="${escapeHtml(meta.canonicalUrl)}" />`,
 		`<meta property="og:site_name" content="${escapeHtml(SITE_NAME)}" />`,
 		`<meta property="og:type" content="${escapeHtml(meta.ogType)}" />`,
@@ -458,6 +429,70 @@ function renderHeadTagsHtml(meta) {
 		`<meta name="twitter:image" content="${escapeHtml(meta.ogImage)}" />`,
 		jsonLdScripts
 	].filter(Boolean).join("\n    ");
+}
+function escapeXml(str) {
+	return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+}
+function buildXmlSitemap(articles, categories, authors, baseUrl, nowIso = (/* @__PURE__ */ new Date()).toISOString(), defaultChangeFreq = "weekly") {
+	const urls = [
+		{
+			loc: `${baseUrl}/`,
+			lastmod: nowIso.slice(0, 10),
+			changefreq: "daily",
+			priority: "1.0"
+		},
+		{
+			loc: `${baseUrl}/about`,
+			changefreq: "monthly",
+			priority: "0.5"
+		},
+		{
+			loc: `${baseUrl}/contact`,
+			changefreq: "monthly",
+			priority: "0.5"
+		},
+		{
+			loc: `${baseUrl}/editorial-policy`,
+			changefreq: "monthly",
+			priority: "0.5"
+		},
+		{
+			loc: `${baseUrl}/privacy-policy`,
+			changefreq: "yearly",
+			priority: "0.3"
+		},
+		{
+			loc: `${baseUrl}/terms`,
+			changefreq: "yearly",
+			priority: "0.3"
+		}
+	];
+	for (const cat of categories) urls.push({
+		loc: `${baseUrl}/category/${cat.slug}`,
+		lastmod: (cat.updatedAt || nowIso).slice(0, 10),
+		changefreq: "daily",
+		priority: "0.8"
+	});
+	for (const author of authors) urls.push({
+		loc: `${baseUrl}/author/${author.slug}`,
+		lastmod: (author.updatedAt || nowIso).slice(0, 10),
+		changefreq: "weekly",
+		priority: "0.6"
+	});
+	for (const article of articles) {
+		if (!isArticlePubliclyVisible(article, nowIso) || article.noIndex) continue;
+		const loc = article.canonicalUrl && article.canonicalUrl.startsWith("http") ? article.canonicalUrl : `${baseUrl}/articles/${article.slug}`;
+		urls.push({
+			loc,
+			lastmod: (article.updatedAt || article.publishedAt || nowIso).slice(0, 10),
+			changefreq: defaultChangeFreq,
+			priority: article.featured ? "0.9" : "0.8"
+		});
+	}
+	return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((entry) => {
+		const lastmodTag = entry.lastmod ? `<lastmod>${escapeXml(entry.lastmod)}</lastmod>` : "";
+		return `  <url><loc>${escapeXml(entry.loc)}</loc>${lastmodTag}<changefreq>${escapeXml(entry.changefreq)}</changefreq><priority>${entry.priority}</priority></url>`;
+	}).join("\n")}\n</urlset>\n`;
 }
 // src/lib/router.tsx
 var RouterContext = createContext({
@@ -508,6 +543,7 @@ function RouterProvider({ initialUrl, initialBaseUrl = "http://localhost:3000", 
 		updateMeta("meta[property=\"og:url\"]", "property", "og:url", meta.canonicalUrl);
 		updateMeta("meta[name=\"twitter:title\"]", "name", "twitter:title", meta.title);
 		updateMeta("meta[name=\"twitter:description\"]", "name", "twitter:description", meta.description);
+		if (meta.gscVerificationToken) updateMeta("meta[name=\"google-site-verification\"]", "name", "google-site-verification", meta.gscVerificationToken);
 		let canonical = document.head.querySelector("link[rel=\"canonical\"]");
 		if (!canonical) {
 			canonical = document.createElement("link");
@@ -561,6 +597,162 @@ function AppLink({ href, className, children, onClick, ...rest }) {
 		children
 	});
 }
+// src/components/AnalyticsManager.tsx
+var CONSENT_STORAGE_KEY = "meridian_analytics_consent";
+function AnalyticsManager({ siteSettings }) {
+	const { pathname, search } = useRouter();
+	const cleanPath = normalizePathname(pathname);
+	const isAdminRoute = cleanPath === "/admin" || cleanPath.startsWith("/admin/");
+	const [consent, setConsent] = useState("unset");
+	const [hydrated, setHydrated] = useState(false);
+	const ga4Id = siteSettings?.ga4MeasurementId && /^G-[A-Z0-9]+$/.test(siteSettings.ga4MeasurementId) ? siteSettings.ga4MeasurementId : "";
+	const gtmId = siteSettings?.gtmContainerId && /^GTM-[A-Z0-9]+$/.test(siteSettings.gtmContainerId) ? siteSettings.gtmContainerId : "";
+	const hasAnalyticsConfigured = Boolean(ga4Id || gtmId);
+	const consentRequired = siteSettings?.consentRequired ?? true;
+	useEffect(() => {
+		setHydrated(true);
+		try {
+			const saved = window.localStorage.getItem(CONSENT_STORAGE_KEY);
+			if (saved === "granted" || saved === "denied") setConsent(saved);
+		} catch {}
+	}, []);
+	const trackingAllowed = hasAnalyticsConfigured && (!consentRequired || consent === "granted");
+	useEffect(() => {
+		if (!hydrated || isAdminRoute || !trackingAllowed) return;
+		if (ga4Id && !document.getElementById("mr-ga4-script")) {
+			window.dataLayer = window.dataLayer || [];
+			window.gtag = function gtag(...args) {
+				window.dataLayer?.push(args);
+			};
+			window.gtag("js", /* @__PURE__ */ new Date());
+			window.gtag("config", ga4Id, { anonymize_ip: true });
+			const script = document.createElement("script");
+			script.id = "mr-ga4-script";
+			script.async = true;
+			script.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(ga4Id)}`;
+			document.head.appendChild(script);
+		}
+		if (gtmId && !document.getElementById("mr-gtm-script")) {
+			window.dataLayer = window.dataLayer || [];
+			window.dataLayer.push({
+				"gtm.start": Date.now(),
+				event: "gtm.js"
+			});
+			const script = document.createElement("script");
+			script.id = "mr-gtm-script";
+			script.async = true;
+			script.src = `https://www.googletagmanager.com/gtm.js?id=${encodeURIComponent(gtmId)}`;
+			document.head.appendChild(script);
+		}
+	}, [
+		hydrated,
+		isAdminRoute,
+		trackingAllowed,
+		ga4Id,
+		gtmId
+	]);
+	useEffect(() => {
+		if (!hydrated || isAdminRoute || !trackingAllowed) return;
+		const pagePath = `${pathname}${search || ""}`;
+		if (ga4Id && typeof window.gtag === "function") window.gtag("config", ga4Id, { page_path: pagePath });
+		if (gtmId && Array.isArray(window.dataLayer)) window.dataLayer.push({
+			event: "virtual_pageview",
+			page_path: pagePath
+		});
+	}, [
+		hydrated,
+		isAdminRoute,
+		trackingAllowed,
+		ga4Id,
+		gtmId,
+		pathname,
+		search
+	]);
+	const handleDecision = (choice) => {
+		setConsent(choice);
+		try {
+			window.localStorage.setItem(CONSENT_STORAGE_KEY, choice);
+		} catch {}
+	};
+	if (!hydrated || isAdminRoute || !hasAnalyticsConfigured || !consentRequired || consent !== "unset") return null;
+	return /* @__PURE__ */ jsx("aside", {
+		role: "dialog",
+		"aria-label": "Analytics privacy consent",
+		className: "fixed bottom-0 inset-x-0 z-40 bg-[#141413] text-[#FBF9F5] border-t border-[#44403C] px-4 py-3",
+		children: /* @__PURE__ */ jsxs("div", {
+			className: "max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs",
+			children: [/* @__PURE__ */ jsx("p", {
+				className: "text-[#E7E5E4] leading-snug max-w-3xl",
+				children: siteSettings?.consentBannerText || "Meridian Review uses privacy-respecting analytics only with your consent."
+			}), /* @__PURE__ */ jsxs("div", {
+				className: "flex items-center gap-2 shrink-0",
+				children: [/* @__PURE__ */ jsx("button", {
+					type: "button",
+					onClick: () => handleDecision("denied"),
+					className: "px-3 py-1.5 border border-[#78716C] text-[#E7E5E4] hover:border-white cursor-pointer",
+					children: "Decline"
+				}), /* @__PURE__ */ jsx("button", {
+					type: "button",
+					onClick: () => handleDecision("granted"),
+					className: "px-3.5 py-1.5 bg-[#9A3412] text-white font-semibold hover:bg-[#7C2D12] cursor-pointer",
+					children: "Accept Analytics"
+				})]
+			})]
+		})
+	});
+}
+// src/components/ErrorBoundary.tsx
+var ErrorBoundary = class extends React.Component {
+	constructor(props) {
+		super(props);
+		this.state = {
+			hasError: false,
+			errorMessage: ""
+		};
+	}
+	static getDerivedStateFromError(error) {
+		return {
+			hasError: true,
+			errorMessage: error.message || "An unexpected rendering error occurred."
+		};
+	}
+	render() {
+		if (this.state.hasError) return /* @__PURE__ */ jsx("div", {
+			className: "min-h-screen bg-[#FBF9F5] text-[#141413] flex items-center justify-center px-6 py-16",
+			children: /* @__PURE__ */ jsxs("div", {
+				className: "max-w-lg w-full border border-[#E5E0D8] bg-white p-8",
+				children: [
+					/* @__PURE__ */ jsx("p", {
+						className: "text-xs uppercase tracking-widest text-[#9A3412] mb-2",
+						children: "System Notice"
+					}),
+					/* @__PURE__ */ jsx("h1", {
+						className: "font-serif text-2xl font-semibold mb-3",
+						children: "Unable to load this section"
+					}),
+					/* @__PURE__ */ jsx("p", {
+						className: "text-sm text-[#57534E] leading-relaxed mb-6",
+						children: "A data or permission issue interrupted rendering. Reload the page or return to the homepage."
+					}),
+					/* @__PURE__ */ jsxs("div", {
+						className: "flex items-center gap-4",
+						children: [/* @__PURE__ */ jsx("a", {
+							href: "/",
+							className: "px-4 py-2 text-sm font-medium bg-[#141413] text-white hover:bg-[#292524] transition-colors",
+							children: "Return Home"
+						}), /* @__PURE__ */ jsx("button", {
+							type: "button",
+							onClick: () => window.location.reload(),
+							className: "px-4 py-2 text-sm font-medium border border-[#D6CEBE] text-[#141413] hover:bg-[#F5F2EC] transition-colors",
+							children: "Reload"
+						})]
+					})
+				]
+			})
+		});
+		return this.props.children;
+	}
+};
 // src/components/SiteFooter.tsx
 function SiteFooter() {
 	const year = (/* @__PURE__ */ new Date()).getFullYear();
@@ -840,14 +1032,136 @@ async function signOutAdmin() {
 }
 // src/lib/seedData.ts
 var SEED_NOW = "2026-12-05T09:00:00.000Z";
-var SEED_CATALOG = {
-	articles: [
-		{
-			id: "art-sovereign-silicon-roadmap",
-			title: "Inside Europe’s Quiet Bet on Specialized Foundry Silicon",
-			slug: "europe-sovereign-silicon-roadmap",
-			excerpt: "Rather than chasing sub-2nm smartphone processors, European cleanrooms are quietly locking down automotive power electronics, photonics, and industrial sensor capacity.",
-			contentHtml: `
+var SEED_CATEGORIES = [
+	{
+		id: "cat-technology",
+		name: "Technology",
+		slug: "technology",
+		description: "Reporting on semiconductor supply chains, open computing standards, and critical digital infrastructure.",
+		seoTitle: "Technology & Compute Systems",
+		seoDescription: "In-depth journalism on European silicon fabs, open-source infrastructure, and hardware sovereignty.",
+		sortOrder: 1,
+		createdAt: SEED_NOW,
+		updatedAt: SEED_NOW
+	},
+	{
+		id: "cat-policy",
+		name: "Policy",
+		slug: "policy",
+		description: "Analysis of industrial regulation, public procurement reform, and cross-border governance.",
+		seoTitle: "Civic & Industrial Policy",
+		seoDescription: "Structural reporting on energy regulation, municipal finance, and digital public procurement.",
+		sortOrder: 2,
+		createdAt: SEED_NOW,
+		updatedAt: SEED_NOW
+	},
+	{
+		id: "cat-climate",
+		name: "Climate",
+		slug: "climate",
+		description: "Field dispatches on grid-scale energy storage, transmission corridors, and industrial decarbonization.",
+		seoTitle: "Climate & Grid Engineering",
+		seoDescription: "Evidence-led coverage of long-duration energy storage, high-voltage grids, and clean industrial heat.",
+		sortOrder: 3,
+		createdAt: SEED_NOW,
+		updatedAt: SEED_NOW
+	},
+	{
+		id: "cat-culture",
+		name: "Culture",
+		slug: "culture",
+		description: "Essays on civic architecture, public archives, urban mobility, and the preservation of shared knowledge.",
+		seoTitle: "Urban Culture & Civic Design",
+		seoDescription: "Essays and criticism examining public libraries, municipal transit design, and architectural heritage.",
+		sortOrder: 4,
+		createdAt: SEED_NOW,
+		updatedAt: SEED_NOW
+	}
+];
+var SEED_TAGS = [
+	{
+		id: "tag-semiconductors",
+		name: "Semiconductors",
+		slug: "semiconductors",
+		description: "Lithography, fabs, and chip packaging.",
+		createdAt: SEED_NOW,
+		updatedAt: SEED_NOW
+	},
+	{
+		id: "tag-grid-storage",
+		name: "Grid Storage",
+		slug: "grid-storage",
+		description: "Thermal and chemical long-duration storage.",
+		createdAt: SEED_NOW,
+		updatedAt: SEED_NOW
+	},
+	{
+		id: "tag-urban-rail",
+		name: "Urban Rail",
+		slug: "urban-rail",
+		description: "Tramways, commuter rail, and municipal transit.",
+		createdAt: SEED_NOW,
+		updatedAt: SEED_NOW
+	},
+	{
+		id: "tag-open-archives",
+		name: "Open Archives",
+		slug: "open-archives",
+		description: "Civic libraries and digital preservation.",
+		createdAt: SEED_NOW,
+		updatedAt: SEED_NOW
+	},
+	{
+		id: "tag-industrial-policy",
+		name: "Industrial Policy",
+		slug: "industrial-policy",
+		description: "Public capital and supply-chain resilience.",
+		createdAt: SEED_NOW,
+		updatedAt: SEED_NOW
+	},
+	{
+		id: "tag-civic-tech",
+		name: "Civic Tech",
+		slug: "civic-tech",
+		description: "Digital public infrastructure and open records.",
+		createdAt: SEED_NOW,
+		updatedAt: SEED_NOW
+	}
+];
+var SEED_AUTHORS = [{
+	id: "author-elena-rostova",
+	name: "Elena Rostova",
+	slug: "elena-rostova",
+	role: "Editor-in-Chief",
+	bio: "Elena Rostova covers European semiconductor manufacturing, public capital allocation, and industrial resilience. Previously a technology correspondent in Zurich and Brussels, she founded Meridian Review to bring technical rigor to civic journalism.",
+	avatarUrl: "/src/assets/images/author_elena_rostova_1796664437195.jpg",
+	avatarAlt: "Portrait of Elena Rostova, Editor-in-Chief at Meridian Review",
+	expertise: "Semiconductors, Industrial Policy, Cleanroom Supply Chains",
+	socialX: "https://x.com/elenarostova",
+	socialLinkedin: "https://www.linkedin.com/in/elena-rostova",
+	createdAt: SEED_NOW,
+	updatedAt: SEED_NOW
+}, {
+	id: "author-marcus-vance",
+	name: "Marcus Vance",
+	slug: "marcus-vance",
+	role: "Senior Infrastructure Correspondent",
+	bio: "Marcus Vance reports on long-duration grid storage, metropolitan rail networks, and municipal climate adaptation across Northern Europe. His work examines how zoning, procurement, and engineering constraints shape public infrastructure.",
+	avatarUrl: "/src/assets/images/author_marcus_vance_1796664438115.jpg",
+	avatarAlt: "Portrait of Marcus Vance, Senior Infrastructure Correspondent",
+	expertise: "Energy Grids, Urban Transit, Civic Architecture",
+	socialX: "https://x.com/marcusvance",
+	socialLinkedin: "https://www.linkedin.com/in/marcus-vance",
+	createdAt: SEED_NOW,
+	updatedAt: SEED_NOW
+}];
+var SEED_ARTICLES = [
+	{
+		id: "art-sovereign-silicon-roadmap",
+		title: "Inside Europe’s Quiet Bet on Specialized Foundry Silicon",
+		slug: "europe-sovereign-silicon-roadmap",
+		excerpt: "Rather than chasing sub-2nm smartphone processors, European cleanrooms are quietly locking down automotive power electronics, photonics, and industrial sensor capacity.",
+		contentHtml: `
       <p>Along the Elbe river corridor outside Dresden, steel framing for two new cleanroom bays rises above a cluster of mid-century research institutes. Inside the existing fabrication lines, engineers are not racing to shrink smartphone logic below two nanometers. Instead, they are calibrating wafer lines for silicon carbide power modules, integrated photonics, and radiation-hardened industrial controllers.</p>
       <h2>Why Legacy and Specialty Nodes Define Real Resilience</h2>
       <p>Public debates over semiconductor sovereignty frequently fixate on leading-edge consumer silicon. Yet factory shutdowns across European automotive and grid-equipment manufacturers over the past five years were overwhelmingly triggered by shortages of 28-nanometer to 130-nanometer microcontrollers and analog power regulators.</p>
@@ -862,33 +1176,33 @@ var SEED_CATALOG = {
       </ul>
       <p>Whether those investments survive the next budget cycle depends on sustained demand from rail electrification, grid inverters, and industrial robotics rather than short-term subsidy headlines.</p>
     `,
-			status: "published",
-			featured: true,
-			categorySlug: "technology",
-			categoryName: "Technology",
-			tagSlugs: ["semiconductors", "industrial-policy"],
-			authorId: "author-elena-rostova",
-			authorName: "Elena Rostova",
-			authorSlug: "elena-rostova",
-			featuredImageUrl: "/src/assets/images/hero_semiconductor_cleanroom_1796664437994.jpg",
-			featuredImageAlt: "Engineers inspecting silicon wafer lithography equipment inside a sunlit cleanroom",
-			featuredImageCaption: "Cleanroom metrology bay at a European specialty foundry pilot line.",
-			seoTitle: "Inside Europe’s Specialized Silicon Foundry Strategy",
-			seoDescription: "How European semiconductor fabs are prioritizing specialty power electronics, photonics, and industrial microcontrollers over consumer nodes.",
-			noIndex: false,
-			internalLinks: ["thermal-storage-nordic-grids", "municipal-tram-procurement-reform"],
-			readingTimeMinutes: 6,
-			publishedAt: "2026-12-04T08:00:00.000Z",
-			createdByUid: "seed-system",
-			createdAt: "2026-12-04T08:00:00.000Z",
-			updatedAt: "2026-12-05T10:30:00.000Z"
-		},
-		{
-			id: "art-thermal-storage-nordic-grids",
-			title: "When Concrete and Sand Outperform Lithium on the Industrial Grid",
-			slug: "thermal-storage-nordic-grids",
-			excerpt: "Long-duration thermal reservoirs are replacing peaker gas boilers in Nordic district heating networks—at a fraction of electrochemical battery costs.",
-			contentHtml: `
+		status: "published",
+		featured: true,
+		categorySlug: "technology",
+		categoryName: "Technology",
+		tagSlugs: ["semiconductors", "industrial-policy"],
+		authorId: "author-elena-rostova",
+		authorName: "Elena Rostova",
+		authorSlug: "elena-rostova",
+		featuredImageUrl: "/src/assets/images/hero_semiconductor_cleanroom_1796664437994.jpg",
+		featuredImageAlt: "Engineers inspecting silicon wafer lithography equipment inside a sunlit cleanroom",
+		featuredImageCaption: "Cleanroom metrology bay at a European specialty foundry pilot line.",
+		seoTitle: "Inside Europe’s Specialized Silicon Foundry Strategy",
+		seoDescription: "How European semiconductor fabs are prioritizing specialty power electronics, photonics, and industrial microcontrollers over consumer nodes.",
+		noIndex: false,
+		internalLinks: ["thermal-storage-nordic-grids", "municipal-tram-procurement-reform"],
+		readingTimeMinutes: 6,
+		publishedAt: "2026-12-04T08:00:00.000Z",
+		createdByUid: "seed-system",
+		createdAt: "2026-12-04T08:00:00.000Z",
+		updatedAt: "2026-12-05T10:30:00.000Z"
+	},
+	{
+		id: "art-thermal-storage-nordic-grids",
+		title: "When Concrete and Sand Outperform Lithium on the Industrial Grid",
+		slug: "thermal-storage-nordic-grids",
+		excerpt: "Long-duration thermal reservoirs are replacing peaker gas boilers in Nordic district heating networks—at a fraction of electrochemical battery costs.",
+		contentHtml: `
       <p>At dusk along Norway’s western fjord coast, an unassuming corten-steel enclosure hums quietly beside a regional substation. Inside its insulated core, crushed volcanic stone heated to 650 degrees Celsius stores surplus wind generation for up to ninety hours without chemical degradation.</p>
       <h2>Matching Storage Physics to End-Use Demand</h2>
       <p>Lithium-iron-phosphate batteries excel at four-hour grid balancing and millisecond frequency response. However, nearly half of European industrial and municipal energy consumption arrives not as electricity, but as medium-grade process heat and district hot water.</p>
@@ -900,298 +1214,211 @@ var SEED_CATALOG = {
         <li>Dynamic curtailment tariffs in three Nordic municipalities unlocked 420 MW of flexible load.</li>
       </ul>
     `,
-			status: "published",
-			featured: true,
-			categorySlug: "climate",
-			categoryName: "Climate",
-			tagSlugs: ["grid-storage", "industrial-policy"],
-			authorId: "author-marcus-vance",
-			authorName: "Marcus Vance",
-			authorSlug: "marcus-vance",
-			featuredImageUrl: "/src/assets/images/feature_grid_storage_1796664437063.jpg",
-			featuredImageAlt: "Corten steel and concrete thermal energy storage facility at dusk on a coastal headland",
-			featuredImageCaption: "Modular thermal storage plant adjacent to a coastal wind transmission corridor.",
-			seoTitle: "Thermal Energy Storage Outpaces Lithium for Industrial Heat",
-			seoDescription: "Long-duration thermal reservoirs cut district heating emissions and absorb curtailed wind power across Northern Europe.",
-			noIndex: false,
-			internalLinks: ["europe-sovereign-silicon-roadmap"],
-			readingTimeMinutes: 5,
-			publishedAt: "2026-12-02T07:30:00.000Z",
-			createdByUid: "seed-system",
-			createdAt: "2026-12-02T07:30:00.000Z",
-			updatedAt: "2026-12-03T11:15:00.000Z"
-		},
-		{
-			id: "art-municipal-tram-procurement",
-			title: "Why European Mid-Sized Cities Build Light Rail at One-Third the Cost",
-			slug: "municipal-tram-procurement-reform",
-			excerpt: "Standardized rolling stock, in-house engineering teams, and utility-relocation compacts explain why tram extensions stay on budget across Central Europe.",
-			contentHtml: `
+		status: "published",
+		featured: true,
+		categorySlug: "climate",
+		categoryName: "Climate",
+		tagSlugs: ["grid-storage", "industrial-policy"],
+		authorId: "author-marcus-vance",
+		authorName: "Marcus Vance",
+		authorSlug: "marcus-vance",
+		featuredImageUrl: "/src/assets/images/feature_grid_storage_1796664437063.jpg",
+		featuredImageAlt: "Corten steel and concrete thermal energy storage facility at dusk on a coastal headland",
+		featuredImageCaption: "Modular thermal storage plant adjacent to a coastal wind transmission corridor.",
+		seoTitle: "Thermal Energy Storage Outpaces Lithium for Industrial Heat",
+		seoDescription: "Long-duration thermal reservoirs cut district heating emissions and absorb curtailed wind power across Northern Europe.",
+		noIndex: false,
+		internalLinks: ["europe-sovereign-silicon-roadmap"],
+		readingTimeMinutes: 5,
+		publishedAt: "2026-12-02T07:30:00.000Z",
+		createdByUid: "seed-system",
+		createdAt: "2026-12-02T07:30:00.000Z",
+		updatedAt: "2026-12-03T11:15:00.000Z"
+	},
+	{
+		id: "art-municipal-tram-procurement",
+		title: "Why European Mid-Sized Cities Build Light Rail at One-Third the Cost",
+		slug: "municipal-tram-procurement-reform",
+		excerpt: "Standardized rolling stock, in-house engineering teams, and utility-relocation compacts explain why tram extensions stay on budget across Central Europe.",
+		contentHtml: `
       <p>In Prague’s Smichov district, a new 2.8-kilometer tram extension opened fourteen weeks ahead of schedule without a single bespoke station canopy or proprietary signaling vendor. Across Central Europe, mid-sized transit authorities are quietly proving that urban rail expansion does not require billion-euro megaproject budgets.</p>
       <h2>In-House Technical Capacity Versus Outsourcing</h2>
       <p>Comparative contract audits across twelve European transit agencies reveal a clear pattern: cities that retain permanent civil and electrical engineers inside municipal transport authorities pay 55% less per track-kilometer than municipalities that outsource specification writing to external consultancies.</p>
       <blockquote>"When a city loses the ability to evaluate a contractor’s rebar schedule internally, change orders become a permanent business model."</blockquote>
       <p>Standardized low-floor tram platforms, joint multi-city rolling-stock tenders, and dedicated traffic-signal priority loops deliver subway-grade reliability at surface-street capital costs.</p>
     `,
-			status: "published",
-			featured: true,
-			categorySlug: "policy",
-			categoryName: "Policy",
-			tagSlugs: ["urban-rail", "civic-tech"],
-			authorId: "author-marcus-vance",
-			authorName: "Marcus Vance",
-			authorSlug: "marcus-vance",
-			featuredImageUrl: "/src/assets/images/feature_urban_transit_1796664437668.jpg",
-			featuredImageAlt: "Sleek contemporary European tram gliding down a stone avenue in morning mist",
-			featuredImageCaption: "Dedicated surface right-of-way along a mixed-use European boulevard.",
-			seoTitle: "How Mid-Sized Cities Build Light Rail at Lower Cost",
-			seoDescription: "Contract audits reveal how standardized rolling stock and in-house municipal engineers keep European tramway expansions on budget.",
-			noIndex: false,
-			internalLinks: ["civic-archives-digital-permanence"],
-			readingTimeMinutes: 5,
-			publishedAt: "2026-11-28T09:00:00.000Z",
-			createdByUid: "seed-system",
-			createdAt: "2026-11-28T09:00:00.000Z",
-			updatedAt: "2026-11-29T14:20:00.000Z"
-		},
-		{
-			id: "art-civic-archives-digital-permanence",
-			title: "The Quiet Fragility of Born-Digital Public Records",
-			slug: "civic-archives-digital-permanence",
-			excerpt: "Municipalities spent two decades moving zoning maps, council minutes, and environmental permits online. Now archivists face link rot and proprietary file decay.",
-			contentHtml: `
+		status: "published",
+		featured: true,
+		categorySlug: "policy",
+		categoryName: "Policy",
+		tagSlugs: ["urban-rail", "civic-tech"],
+		authorId: "author-marcus-vance",
+		authorName: "Marcus Vance",
+		authorSlug: "marcus-vance",
+		featuredImageUrl: "/src/assets/images/feature_urban_transit_1796664437668.jpg",
+		featuredImageAlt: "Sleek contemporary European tram gliding down a stone avenue in morning mist",
+		featuredImageCaption: "Dedicated surface right-of-way along a mixed-use European boulevard.",
+		seoTitle: "How Mid-Sized Cities Build Light Rail at Lower Cost",
+		seoDescription: "Contract audits reveal how standardized rolling stock and in-house municipal engineers keep European tramway expansions on budget.",
+		noIndex: false,
+		internalLinks: ["civic-archives-digital-permanence"],
+		readingTimeMinutes: 5,
+		publishedAt: "2026-11-28T09:00:00.000Z",
+		createdByUid: "seed-system",
+		createdAt: "2026-11-28T09:00:00.000Z",
+		updatedAt: "2026-11-29T14:20:00.000Z"
+	},
+	{
+		id: "art-civic-archives-digital-permanence",
+		title: "The Quiet Fragility of Born-Digital Public Records",
+		slug: "civic-archives-digital-permanence",
+		excerpt: "Municipalities spent two decades moving zoning maps, council minutes, and environmental permits online. Now archivists face link rot and proprietary file decay.",
+		contentHtml: `
       <p>Walk into the main reading room of a modern civic library and the physical collection remains legible after two hundred years. Ask the municipal clerk for a planning variance filed in 2009, however, and you are often handed a broken portal URL or an encrypted proprietary CAD attachment no current workstation can open.</p>
       <h2>Open Formats as Civic Memory</h2>
       <p>Digital preservationists warn that without statutory archival mandates requiring open, unencumbered file formats—such as PDF/A, GeoJSON, and plain-text XML manifests—an entire generation of local governance records risks vanishing silently during routine software migrations.</p>
       <p>Several regional archives have begun pairing automated checksum verification with public mirror repositories, mirroring the transparency principles outlined in our <a href="/editorial-policy">editorial verification standards</a>.</p>
     `,
-			status: "published",
-			featured: false,
-			categorySlug: "culture",
-			categoryName: "Culture",
-			tagSlugs: ["open-archives", "civic-tech"],
-			authorId: "author-elena-rostova",
-			authorName: "Elena Rostova",
-			authorSlug: "elena-rostova",
-			featuredImageUrl: "/src/assets/images/feature_civic_archives_1796664437178.jpg",
-			featuredImageAlt: "Sunlit concrete and oak reading room inside a contemporary public library and archive",
-			featuredImageCaption: "Public reading room housing both physical folios and regional digital archive terminals.",
-			seoTitle: "The Fragility of Born-Digital Civic Archives",
-			seoDescription: "Why municipalities are adopting open file formats and public mirror repositories to prevent digital record loss.",
-			noIndex: false,
-			internalLinks: ["municipal-tram-procurement-reform"],
-			readingTimeMinutes: 4,
-			publishedAt: "2026-11-24T10:00:00.000Z",
-			createdByUid: "seed-system",
-			createdAt: "2026-11-24T10:00:00.000Z",
-			updatedAt: "2026-11-25T09:10:00.000Z"
-		},
-		{
-			id: "art-public-procurement-software",
-			title: "Why Public-Sector Software Tenders Still Favor Incumbent Integrators",
-			slug: "public-procurement-software-tenders",
-			excerpt: "Multi-year waterfall specifications lock out agile engineering teams before a single line of code is evaluated—and how modular tender pilots are breaking the cycle.",
-			contentHtml: `
+		status: "published",
+		featured: false,
+		categorySlug: "culture",
+		categoryName: "Culture",
+		tagSlugs: ["open-archives", "civic-tech"],
+		authorId: "author-elena-rostova",
+		authorName: "Elena Rostova",
+		authorSlug: "elena-rostova",
+		featuredImageUrl: "/src/assets/images/feature_civic_archives_1796664437178.jpg",
+		featuredImageAlt: "Sunlit concrete and oak reading room inside a contemporary public library and archive",
+		featuredImageCaption: "Public reading room housing both physical folios and regional digital archive terminals.",
+		seoTitle: "The Fragility of Born-Digital Civic Archives",
+		seoDescription: "Why municipalities are adopting open file formats and public mirror repositories to prevent digital record loss.",
+		noIndex: false,
+		internalLinks: ["municipal-tram-procurement-reform"],
+		readingTimeMinutes: 4,
+		publishedAt: "2026-11-24T10:00:00.000Z",
+		createdByUid: "seed-system",
+		createdAt: "2026-11-24T10:00:00.000Z",
+		updatedAt: "2026-11-25T09:10:00.000Z"
+	},
+	{
+		id: "art-public-procurement-software",
+		title: "Why Public-Sector Software Tenders Still Favor Incumbent Integrators",
+		slug: "public-procurement-software-tenders",
+		excerpt: "Multi-year waterfall specifications lock out agile engineering teams before a single line of code is evaluated—and how modular tender pilots are breaking the cycle.",
+		contentHtml: `
       <p>Every year, European ministries award billions of euros in digital service contracts structured around 400-page functional specifications written years before deployment. By the time a winning vendor delivers the first staging environment, both underlying policy rules and web standards have shifted.</p>
       <h2>Modular Lots and Open Source Reference Code</h2>
       <p>In cities piloting agile procurement frameworks, agencies split monolithic systems into small, independently tested API lots—requiring every deliverable to pass automated accessibility, latency, and security benchmarks before final invoicing.</p>
       <p>Early results show shorter delivery cycles and 40% higher participation from small domestic engineering studios.</p>
     `,
-			status: "published",
-			featured: false,
-			categorySlug: "policy",
-			categoryName: "Policy",
-			tagSlugs: ["civic-tech", "industrial-policy"],
-			authorId: "author-elena-rostova",
-			authorName: "Elena Rostova",
-			authorSlug: "elena-rostova",
-			featuredImageUrl: "/src/assets/images/feature_civic_archives_1796664437178.jpg",
-			featuredImageAlt: "Civic reading room representing public institutional reform",
-			featuredImageCaption: "Open procurement standards are reshaping municipal technology teams.",
-			seoTitle: "Reforming Public-Sector Software Procurement",
-			seoDescription: "How modular tenders and automated technical benchmarks help governments escape legacy IT vendor lock-in.",
-			noIndex: false,
-			internalLinks: ["civic-archives-digital-permanence"],
-			readingTimeMinutes: 4,
-			publishedAt: "2026-11-18T08:15:00.000Z",
-			createdByUid: "seed-system",
-			createdAt: "2026-11-18T08:15:00.000Z",
-			updatedAt: "2026-11-19T12:00:00.000Z"
-		},
-		{
-			id: "art-subsea-hvdc-interconnectors",
-			title: "Mapping the Subsea Cable Bottleneck Beneath the North Sea",
-			slug: "subsea-hvdc-interconnectors-north-sea",
-			excerpt: "High-voltage direct-current cables are the circulatory system of offshore wind—yet only a handful of specialized laying vessels exist worldwide.",
-			contentHtml: `
+		status: "published",
+		featured: false,
+		categorySlug: "policy",
+		categoryName: "Policy",
+		tagSlugs: ["civic-tech", "industrial-policy"],
+		authorId: "author-elena-rostova",
+		authorName: "Elena Rostova",
+		authorSlug: "elena-rostova",
+		featuredImageUrl: "/src/assets/images/feature_civic_archives_1796664437178.jpg",
+		featuredImageAlt: "Civic reading room representing public institutional reform",
+		featuredImageCaption: "Open procurement standards are reshaping municipal technology teams.",
+		seoTitle: "Reforming Public-Sector Software Procurement",
+		seoDescription: "How modular tenders and automated technical benchmarks help governments escape legacy IT vendor lock-in.",
+		noIndex: false,
+		internalLinks: ["civic-archives-digital-permanence"],
+		readingTimeMinutes: 4,
+		publishedAt: "2026-11-18T08:15:00.000Z",
+		createdByUid: "seed-system",
+		createdAt: "2026-11-18T08:15:00.000Z",
+		updatedAt: "2026-11-19T12:00:00.000Z"
+	},
+	{
+		id: "art-subsea-hvdc-interconnectors",
+		title: "Mapping the Subsea Cable Bottleneck Beneath the North Sea",
+		slug: "subsea-hvdc-interconnectors-north-sea",
+		excerpt: "High-voltage direct-current cables are the circulatory system of offshore wind—yet only a handful of specialized laying vessels exist worldwide.",
+		contentHtml: `
       <p>Generating gigawatts of offshore wind power in the North Sea solves only half the decarbonization equation. Moving that electricity across national borders requires extruded high-voltage direct-current (HVDC) subsea cables and converter stations whose order books now stretch past 2031.</p>
       <h2>Supply-Chain Discipline at Sea</h2>
       <p>Transmission operators have begun pooling multi-year cable orders across borders, trading bespoke voltage specifications for standardized 525-kilovolt designs that factories can run continuously without retooling.</p>
     `,
-			status: "published",
-			featured: false,
-			categorySlug: "climate",
-			categoryName: "Climate",
-			tagSlugs: ["grid-storage", "semiconductors"],
-			authorId: "author-marcus-vance",
-			authorName: "Marcus Vance",
-			authorSlug: "marcus-vance",
-			featuredImageUrl: "/src/assets/images/feature_grid_storage_1796664437063.jpg",
-			featuredImageAlt: "Coastal grid transmission and thermal energy facility at dusk",
-			featuredImageCaption: "Coastal substation tying offshore generation into regional storage hubs.",
-			seoTitle: "The Subsea HVDC Cable Bottleneck in Europe",
-			seoDescription: "Standardized 525kV designs and pooled orders aim to clear multi-year backlogs for offshore wind transmission cables.",
-			noIndex: false,
-			internalLinks: ["thermal-storage-nordic-grids"],
-			readingTimeMinutes: 4,
-			publishedAt: "2026-11-12T07:00:00.000Z",
-			createdByUid: "seed-system",
-			createdAt: "2026-11-12T07:00:00.000Z",
-			updatedAt: "2026-11-13T16:40:00.000Z"
-		}
-	],
-	categories: [
-		{
-			id: "cat-technology",
-			name: "Technology",
-			slug: "technology",
-			description: "Reporting on semiconductor supply chains, open computing standards, and critical digital infrastructure.",
-			seoTitle: "Technology & Compute Systems",
-			seoDescription: "In-depth journalism on European silicon fabs, open-source infrastructure, and hardware sovereignty.",
-			sortOrder: 1,
-			createdAt: SEED_NOW,
-			updatedAt: SEED_NOW
-		},
-		{
-			id: "cat-policy",
-			name: "Policy",
-			slug: "policy",
-			description: "Analysis of industrial regulation, public procurement reform, and cross-border governance.",
-			seoTitle: "Civic & Industrial Policy",
-			seoDescription: "Structural reporting on energy regulation, municipal finance, and digital public procurement.",
-			sortOrder: 2,
-			createdAt: SEED_NOW,
-			updatedAt: SEED_NOW
-		},
-		{
-			id: "cat-climate",
-			name: "Climate",
-			slug: "climate",
-			description: "Field dispatches on grid-scale energy storage, transmission corridors, and industrial decarbonization.",
-			seoTitle: "Climate & Grid Engineering",
-			seoDescription: "Evidence-led coverage of long-duration energy storage, high-voltage grids, and clean industrial heat.",
-			sortOrder: 3,
-			createdAt: SEED_NOW,
-			updatedAt: SEED_NOW
-		},
-		{
-			id: "cat-culture",
-			name: "Culture",
-			slug: "culture",
-			description: "Essays on civic architecture, public archives, urban mobility, and the preservation of shared knowledge.",
-			seoTitle: "Urban Culture & Civic Design",
-			seoDescription: "Essays and criticism examining public libraries, municipal transit design, and architectural heritage.",
-			sortOrder: 4,
-			createdAt: SEED_NOW,
-			updatedAt: SEED_NOW
-		}
-	],
-	tags: [
-		{
-			id: "tag-semiconductors",
-			name: "Semiconductors",
-			slug: "semiconductors",
-			description: "Lithography, fabs, and chip packaging.",
-			createdAt: SEED_NOW,
-			updatedAt: SEED_NOW
-		},
-		{
-			id: "tag-grid-storage",
-			name: "Grid Storage",
-			slug: "grid-storage",
-			description: "Thermal and chemical long-duration storage.",
-			createdAt: SEED_NOW,
-			updatedAt: SEED_NOW
-		},
-		{
-			id: "tag-urban-rail",
-			name: "Urban Rail",
-			slug: "urban-rail",
-			description: "Tramways, commuter rail, and municipal transit.",
-			createdAt: SEED_NOW,
-			updatedAt: SEED_NOW
-		},
-		{
-			id: "tag-open-archives",
-			name: "Open Archives",
-			slug: "open-archives",
-			description: "Civic libraries and digital preservation.",
-			createdAt: SEED_NOW,
-			updatedAt: SEED_NOW
-		},
-		{
-			id: "tag-industrial-policy",
-			name: "Industrial Policy",
-			slug: "industrial-policy",
-			description: "Public capital and supply-chain resilience.",
-			createdAt: SEED_NOW,
-			updatedAt: SEED_NOW
-		},
-		{
-			id: "tag-civic-tech",
-			name: "Civic Tech",
-			slug: "civic-tech",
-			description: "Digital public infrastructure and open records.",
-			createdAt: SEED_NOW,
-			updatedAt: SEED_NOW
-		}
-	],
-	authors: [{
-		id: "author-elena-rostova",
-		name: "Elena Rostova",
-		slug: "elena-rostova",
-		role: "Editor-in-Chief",
-		bio: "Elena Rostova covers European semiconductor manufacturing, public capital allocation, and industrial resilience. Previously a technology correspondent in Zurich and Brussels, she founded Meridian Review to bring technical rigor to civic journalism.",
-		avatarUrl: "/src/assets/images/author_elena_rostova_1796664437195.jpg",
-		avatarAlt: "Portrait of Elena Rostova, Editor-in-Chief at Meridian Review",
-		expertise: "Semiconductors, Industrial Policy, Cleanroom Supply Chains",
-		socialX: "https://x.com/elenarostova",
-		socialLinkedin: "https://www.linkedin.com/in/elena-rostova",
-		createdAt: SEED_NOW,
-		updatedAt: SEED_NOW
-	}, {
-		id: "author-marcus-vance",
-		name: "Marcus Vance",
-		slug: "marcus-vance",
-		role: "Senior Infrastructure Correspondent",
-		bio: "Marcus Vance reports on long-duration grid storage, metropolitan rail networks, and municipal climate adaptation across Northern Europe. His work examines how zoning, procurement, and engineering constraints shape public infrastructure.",
-		avatarUrl: "/src/assets/images/author_marcus_vance_1796664438115.jpg",
-		avatarAlt: "Portrait of Marcus Vance, Senior Infrastructure Correspondent",
-		expertise: "Energy Grids, Urban Transit, Civic Architecture",
-		socialX: "https://x.com/marcusvance",
-		socialLinkedin: "https://www.linkedin.com/in/marcus-vance",
-		createdAt: SEED_NOW,
-		updatedAt: SEED_NOW
-	}],
-	redirects: [{
-		id: "red-tech-legacy",
-		sourcePath: "/tech",
-		targetPath: "/category/technology",
-		statusCode: 301,
-		active: true,
-		notes: "Legacy section URL redirect to /category/technology",
-		createdAt: SEED_NOW,
-		updatedAt: SEED_NOW
-	}, {
-		id: "red-old-silicon-slug",
-		sourcePath: "/articles/europe-chip-act-2026",
-		targetPath: "/articles/europe-sovereign-silicon-roadmap",
-		statusCode: 301,
-		active: true,
-		notes: "Updated slug redirect preserving inbound backlinks",
-		createdAt: SEED_NOW,
-		updatedAt: SEED_NOW
-	}]
+		status: "published",
+		featured: false,
+		categorySlug: "climate",
+		categoryName: "Climate",
+		tagSlugs: ["grid-storage", "semiconductors"],
+		authorId: "author-marcus-vance",
+		authorName: "Marcus Vance",
+		authorSlug: "marcus-vance",
+		featuredImageUrl: "/src/assets/images/feature_grid_storage_1796664437063.jpg",
+		featuredImageAlt: "Coastal grid transmission and thermal energy facility at dusk",
+		featuredImageCaption: "Coastal substation tying offshore generation into regional storage hubs.",
+		seoTitle: "The Subsea HVDC Cable Bottleneck in Europe",
+		seoDescription: "Standardized 525kV designs and pooled orders aim to clear multi-year backlogs for offshore wind transmission cables.",
+		noIndex: false,
+		internalLinks: ["thermal-storage-nordic-grids"],
+		readingTimeMinutes: 4,
+		publishedAt: "2026-11-12T07:00:00.000Z",
+		createdByUid: "seed-system",
+		createdAt: "2026-11-12T07:00:00.000Z",
+		updatedAt: "2026-11-13T16:40:00.000Z"
+	}
+];
+var SEED_REDIRECTS = [{
+	id: "red-tech-legacy",
+	sourcePath: "/tech",
+	targetPath: "/category/technology",
+	statusCode: 301,
+	active: true,
+	notes: "Legacy section URL redirect to /category/technology",
+	createdAt: SEED_NOW,
+	updatedAt: SEED_NOW
+}, {
+	id: "red-old-silicon-slug",
+	sourcePath: "/articles/europe-chip-act-2026",
+	targetPath: "/articles/europe-sovereign-silicon-roadmap",
+	statusCode: 301,
+	active: true,
+	notes: "Updated slug redirect preserving inbound backlinks",
+	createdAt: SEED_NOW,
+	updatedAt: SEED_NOW
+}];
+var SEED_SITE_SETTINGS = {
+	id: "default",
+	siteName: "Meridian Review",
+	tagline: "Independent Journalism on Technology, Policy & Civic Systems",
+	publisherUrl: "https://meridianreview.org",
+	logoUrl: "/src/assets/images/hero_semiconductor_cleanroom_1796664437994.jpg",
+	defaultAuthorId: "author-elena-rostova",
+	postsPerPage: 9,
+	ga4MeasurementId: "",
+	gtmContainerId: "",
+	gscVerificationToken: "",
+	consentRequired: true,
+	consentBannerText: "Meridian Review uses privacy-respecting analytics only when enabled to measure readership and improve journalism performance.",
+	updatedAt: SEED_NOW
+};
+var SEED_SEO_CONFIG = {
+	id: "default",
+	titleTemplate: "%s – Meridian Review",
+	defaultTitle: "Meridian Review – Independent Journalism on Technology, Policy & Civic Systems",
+	defaultDescription: "Reporting and structural analysis on semiconductors, clean energy grids, urban transit, and digital civic infrastructure.",
+	defaultOgImage: "/src/assets/images/hero_semiconductor_cleanroom_1796664437994.jpg",
+	defaultRobots: "index, follow, max-image-preview:large",
+	twitterHandle: "@meridianreview",
+	enableOrganizationSchema: true,
+	enableWebsiteSchema: true,
+	sitemapChangeFreq: "weekly",
+	updatedAt: SEED_NOW
+};
+var SEED_CATALOG = {
+	articles: SEED_ARTICLES,
+	categories: SEED_CATEGORIES,
+	tags: SEED_TAGS,
+	authors: SEED_AUTHORS,
+	redirects: SEED_REDIRECTS,
+	siteSettings: SEED_SITE_SETTINGS,
+	seoConfig: SEED_SEO_CONFIG
 };
 // src/lib/firestorePublic.ts
 function toIsoString(val, fallback = (/* @__PURE__ */ new Date()).toISOString()) {
@@ -1206,12 +1433,14 @@ function toIsoString(val, fallback = (/* @__PURE__ */ new Date()).toISOString())
 }
 async function fetchPublicCatalog() {
 	try {
-		const [articlesSnap, categoriesSnap, tagsSnap, authorsSnap, redirectsSnap] = await Promise.all([
+		const [articlesSnap, categoriesSnap, tagsSnap, authorsSnap, redirectsSnap, siteSnap, seoSnap] = await Promise.all([
 			getDocs(query(collection(db, "articles"), where("status", "==", "published"), limit(100))),
 			getDocs(query(collection(db, "categories"), limit(50))),
 			getDocs(query(collection(db, "tags"), limit(100))),
 			getDocs(query(collection(db, "authors"), limit(50))),
-			getDocs(query(collection(db, "redirects"), where("active", "==", true), limit(100)))
+			getDocs(query(collection(db, "redirects"), where("active", "==", true), limit(100))),
+			getDoc(doc(db, "site_settings", "default")).catch(() => null),
+			getDoc(doc(db, "seo_config", "default")).catch(() => null)
 		]);
 		const articles = articlesSnap.docs.map((d) => {
 			const data = d.data();
@@ -1303,12 +1532,42 @@ async function fetchPublicCatalog() {
 				updatedAt: toIsoString(data.updatedAt)
 			};
 		});
+		const siteSettings = siteSnap && siteSnap.exists() ? {
+			id: siteSnap.id,
+			siteName: String(siteSnap.data().siteName || SEED_SITE_SETTINGS.siteName),
+			tagline: String(siteSnap.data().tagline || SEED_SITE_SETTINGS.tagline),
+			publisherUrl: String(siteSnap.data().publisherUrl || SEED_SITE_SETTINGS.publisherUrl),
+			logoUrl: String(siteSnap.data().logoUrl || SEED_SITE_SETTINGS.logoUrl),
+			defaultAuthorId: String(siteSnap.data().defaultAuthorId || SEED_SITE_SETTINGS.defaultAuthorId),
+			postsPerPage: Number(siteSnap.data().postsPerPage || SEED_SITE_SETTINGS.postsPerPage),
+			ga4MeasurementId: String(siteSnap.data().ga4MeasurementId || ""),
+			gtmContainerId: String(siteSnap.data().gtmContainerId || ""),
+			gscVerificationToken: String(siteSnap.data().gscVerificationToken || ""),
+			consentRequired: Boolean(siteSnap.data().consentRequired ?? true),
+			consentBannerText: String(siteSnap.data().consentBannerText || SEED_SITE_SETTINGS.consentBannerText),
+			updatedAt: toIsoString(siteSnap.data().updatedAt)
+		} : SEED_SITE_SETTINGS;
+		const seoConfig = seoSnap && seoSnap.exists() ? {
+			id: seoSnap.id,
+			titleTemplate: String(seoSnap.data().titleTemplate || SEED_SEO_CONFIG.titleTemplate),
+			defaultTitle: String(seoSnap.data().defaultTitle || SEED_SEO_CONFIG.defaultTitle),
+			defaultDescription: String(seoSnap.data().defaultDescription || SEED_SEO_CONFIG.defaultDescription),
+			defaultOgImage: String(seoSnap.data().defaultOgImage || SEED_SEO_CONFIG.defaultOgImage),
+			defaultRobots: String(seoSnap.data().defaultRobots || SEED_SEO_CONFIG.defaultRobots),
+			twitterHandle: String(seoSnap.data().twitterHandle || SEED_SEO_CONFIG.twitterHandle),
+			enableOrganizationSchema: Boolean(seoSnap.data().enableOrganizationSchema ?? true),
+			enableWebsiteSchema: Boolean(seoSnap.data().enableWebsiteSchema ?? true),
+			sitemapChangeFreq: seoSnap.data().sitemapChangeFreq || "weekly",
+			updatedAt: toIsoString(seoSnap.data().updatedAt)
+		} : SEED_SEO_CONFIG;
 		return {
 			articles: articles.length > 0 ? articles : SEED_CATALOG.articles,
 			categories: categories.length > 0 ? categories : SEED_CATALOG.categories,
 			tags: tags.length > 0 ? tags : SEED_CATALOG.tags,
 			authors: authors.length > 0 ? authors : SEED_CATALOG.authors,
-			redirects: redirects.length > 0 ? redirects : SEED_CATALOG.redirects
+			redirects: redirects.length > 0 ? redirects : SEED_CATALOG.redirects,
+			siteSettings,
+			seoConfig
 		};
 	} catch (error) {
 		console.warn("Falling back to initial editorial catalog:", error instanceof Error ? error.message : error);
@@ -2936,7 +3195,7 @@ function SearchPage({ catalog }) {
 	});
 }
 // src/App.tsx
-var LazyAdminPage = React.lazy(() => import("./assets/AdminPage-DXGLK8Hl.js"));
+var LazyAdminPage = React.lazy(() => import("./assets/AdminPage-KjM02zxE.js"));
 function RouteView({ catalog }) {
 	const { pathname } = useRouter();
 	const cleanPath = normalizePathname(pathname);
@@ -3010,11 +3269,11 @@ function App({ initialUrl = "/", initialBaseUrl = "http://localhost:3000", initi
 			mounted = false;
 		};
 	}, []);
-	return /* @__PURE__ */ jsx(ErrorBoundary, { children: /* @__PURE__ */ jsx(RouterProvider, {
+	return /* @__PURE__ */ jsx(ErrorBoundary, { children: /* @__PURE__ */ jsxs(RouterProvider, {
 		initialUrl,
 		initialBaseUrl,
 		catalog,
-		children: /* @__PURE__ */ jsx(RouteView, { catalog })
+		children: [/* @__PURE__ */ jsx(RouteView, { catalog }), /* @__PURE__ */ jsx(AnalyticsManager, { siteSettings: catalog.siteSettings })]
 	}) });
 }
 // src/entry-server.tsx
@@ -3032,4 +3291,4 @@ function render(url, catalog, baseUrl) {
 		robotsHeader: meta.robots
 	};
 }
-export { db as a, signInWithGoogleAdmin as c, SITE_NAME as d, buildSlug as f, OperationType as i, signOutAdmin as l, sanitizeEditorialHtml as m, fetchPublicCatalog as n, getClientAuth as o, calculateReadingTime as p, SEED_CATALOG as r, render, handleFirestoreError as s, formatDisplayDate as t, AppLink as u };
+export { calculateReadingTime as _, SEED_SITE_SETTINGS as a, resolvePageSeoMeta as b, getClientAuth as c, signOutAdmin as d, AppLink as f, buildXmlSitemap as g, buildSlug as h, SEED_SEO_CONFIG as i, handleFirestoreError as l, SITE_NAME as m, fetchPublicCatalog as n, OperationType as o, useRouter as p, SEED_CATALOG as r, render, db as s, formatDisplayDate as t, signInWithGoogleAdmin as u, isArticlePubliclyVisible as v, sanitizeEditorialHtml as x, normalizePathname as y };

@@ -1,6 +1,7 @@
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
   limit,
   query,
@@ -10,8 +11,17 @@ import {
   where,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
-import { SEED_CATALOG } from './seedData';
-import type { Article, Author, Category, PublishingCatalog, RedirectRule, Tag } from '../types/publishing';
+import { SEED_CATALOG, SEED_SEO_CONFIG, SEED_SITE_SETTINGS } from './seedData';
+import type {
+  Article,
+  Author,
+  Category,
+  PublishingCatalog,
+  RedirectRule,
+  SeoConfig,
+  SiteSettings,
+  Tag,
+} from '../types/publishing';
 
 function toIsoString(val: unknown, fallback: string = new Date().toISOString()): string {
   if (!val) return fallback;
@@ -26,12 +36,14 @@ function toIsoString(val: unknown, fallback: string = new Date().toISOString()):
 
 export async function fetchPublicCatalog(): Promise<PublishingCatalog> {
   try {
-    const [articlesSnap, categoriesSnap, tagsSnap, authorsSnap, redirectsSnap] = await Promise.all([
+    const [articlesSnap, categoriesSnap, tagsSnap, authorsSnap, redirectsSnap, siteSnap, seoSnap] = await Promise.all([
       getDocs(query(collection(db, 'articles'), where('status', '==', 'published'), limit(100))),
       getDocs(query(collection(db, 'categories'), limit(50))),
       getDocs(query(collection(db, 'tags'), limit(100))),
       getDocs(query(collection(db, 'authors'), limit(50))),
       getDocs(query(collection(db, 'redirects'), where('active', '==', true), limit(100))),
+      getDoc(doc(db, 'site_settings', 'default')).catch(() => null),
+      getDoc(doc(db, 'seo_config', 'default')).catch(() => null),
     ]);
 
     const articles: Article[] = articlesSnap.docs.map((d) => {
@@ -131,12 +143,51 @@ export async function fetchPublicCatalog(): Promise<PublishingCatalog> {
       };
     });
 
+    const siteSettings: SiteSettings =
+      siteSnap && siteSnap.exists()
+        ? {
+            id: siteSnap.id,
+            siteName: String(siteSnap.data().siteName || SEED_SITE_SETTINGS.siteName),
+            tagline: String(siteSnap.data().tagline || SEED_SITE_SETTINGS.tagline),
+            publisherUrl: String(siteSnap.data().publisherUrl || SEED_SITE_SETTINGS.publisherUrl),
+            logoUrl: String(siteSnap.data().logoUrl || SEED_SITE_SETTINGS.logoUrl),
+            defaultAuthorId: String(siteSnap.data().defaultAuthorId || SEED_SITE_SETTINGS.defaultAuthorId),
+            postsPerPage: Number(siteSnap.data().postsPerPage || SEED_SITE_SETTINGS.postsPerPage),
+            ga4MeasurementId: String(siteSnap.data().ga4MeasurementId || ''),
+            gtmContainerId: String(siteSnap.data().gtmContainerId || ''),
+            gscVerificationToken: String(siteSnap.data().gscVerificationToken || ''),
+            consentRequired: Boolean(siteSnap.data().consentRequired ?? true),
+            consentBannerText: String(siteSnap.data().consentBannerText || SEED_SITE_SETTINGS.consentBannerText),
+            updatedAt: toIsoString(siteSnap.data().updatedAt),
+          }
+        : SEED_SITE_SETTINGS;
+
+    const seoConfig: SeoConfig =
+      seoSnap && seoSnap.exists()
+        ? {
+            id: seoSnap.id,
+            titleTemplate: String(seoSnap.data().titleTemplate || SEED_SEO_CONFIG.titleTemplate),
+            defaultTitle: String(seoSnap.data().defaultTitle || SEED_SEO_CONFIG.defaultTitle),
+            defaultDescription: String(seoSnap.data().defaultDescription || SEED_SEO_CONFIG.defaultDescription),
+            defaultOgImage: String(seoSnap.data().defaultOgImage || SEED_SEO_CONFIG.defaultOgImage),
+            defaultRobots: String(seoSnap.data().defaultRobots || SEED_SEO_CONFIG.defaultRobots),
+            twitterHandle: String(seoSnap.data().twitterHandle || SEED_SEO_CONFIG.twitterHandle),
+            enableOrganizationSchema: Boolean(seoSnap.data().enableOrganizationSchema ?? true),
+            enableWebsiteSchema: Boolean(seoSnap.data().enableWebsiteSchema ?? true),
+            sitemapChangeFreq:
+              (seoSnap.data().sitemapChangeFreq as SeoConfig['sitemapChangeFreq']) || 'weekly',
+            updatedAt: toIsoString(seoSnap.data().updatedAt),
+          }
+        : SEED_SEO_CONFIG;
+
     return {
       articles: articles.length > 0 ? articles : SEED_CATALOG.articles,
       categories: categories.length > 0 ? categories : SEED_CATALOG.categories,
       tags: tags.length > 0 ? tags : SEED_CATALOG.tags,
       authors: authors.length > 0 ? authors : SEED_CATALOG.authors,
       redirects: redirects.length > 0 ? redirects : SEED_CATALOG.redirects,
+      siteSettings,
+      seoConfig,
     };
   } catch (error) {
     console.warn('Falling back to initial editorial catalog:', error instanceof Error ? error.message : error);

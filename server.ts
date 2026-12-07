@@ -12,6 +12,7 @@ import {
   matchRedirect,
   resolveBaseUrl,
 } from './src/lib/seo';
+import { runAiSeoAssist, type AiSeoAssistMode } from './src/lib/geminiServer';
 import type { PublishingCatalog } from './src/types/publishing';
 
 dotenv.config();
@@ -207,6 +208,62 @@ async function startServer() {
     }
   });
 
+  // Authenticated server-side Gemini AI SEO & Writing Assistant
+  app.post('/api/ai/seo-assist', async (req, res) => {
+    try {
+      await verifyFirebaseAdminBearer(req.headers.authorization);
+    } catch (err) {
+      res.status(401).json({ error: err instanceof Error ? err.message : 'Unauthorized' });
+      return;
+    }
+
+    try {
+      const body = req.body as {
+        mode?: AiSeoAssistMode;
+        topicOrTitle?: string;
+        excerpt?: string;
+        contentHtml?: string;
+        categoryName?: string;
+        featuredImageCaption?: string;
+        currentImageAlt?: string;
+        existingArticles?: Array<{
+          slug: string;
+          title: string;
+          categoryName: string;
+          excerpt: string;
+        }>;
+      };
+
+      const mode = body.mode;
+      if (mode !== 'outline' && mode !== 'keywords' && mode !== 'optimize_seo') {
+        res.status(400).json({ error: 'Invalid assistant mode. Expected outline, keywords, or optimize_seo.' });
+        return;
+      }
+      if (!body.topicOrTitle || typeof body.topicOrTitle !== 'string' || body.topicOrTitle.trim().length < 3) {
+        res.status(400).json({ error: 'Please provide an article topic or headline (at least 3 characters).' });
+        return;
+      }
+
+      const result = await runAiSeoAssist({
+        mode,
+        topicOrTitle: body.topicOrTitle.trim().slice(0, 200),
+        excerpt: typeof body.excerpt === 'string' ? body.excerpt.slice(0, 500) : '',
+        contentHtml: typeof body.contentHtml === 'string' ? body.contentHtml.slice(0, 30000) : '',
+        categoryName: typeof body.categoryName === 'string' ? body.categoryName.slice(0, 80) : '',
+        featuredImageCaption:
+          typeof body.featuredImageCaption === 'string' ? body.featuredImageCaption.slice(0, 300) : '',
+        currentImageAlt: typeof body.currentImageAlt === 'string' ? body.currentImageAlt.slice(0, 240) : '',
+        existingArticles: Array.isArray(body.existingArticles) ? body.existingArticles.slice(0, 30) : [],
+      });
+
+      res.json({ ok: true, mode, result });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'AI SEO Assistant request failed';
+      const status = message.includes('GEMINI_API_KEY') ? 503 : 500;
+      res.status(status).json({ error: message });
+    }
+  });
+
   // Dynamic robots.txt
   app.get('/robots.txt', (req, res) => {
     const baseUrl = getRequestBaseUrl(req);
@@ -220,7 +277,14 @@ async function startServer() {
     try {
       const baseUrl = getRequestBaseUrl(req);
       const catalog = await getCatalogCached();
-      const xml = buildXmlSitemap(catalog.articles, catalog.categories, catalog.authors, baseUrl);
+      const xml = buildXmlSitemap(
+        catalog.articles,
+        catalog.categories,
+        catalog.authors,
+        baseUrl,
+        new Date().toISOString(),
+        catalog.seoConfig?.sitemapChangeFreq || 'weekly'
+      );
       res.setHeader('Content-Type', 'application/xml; charset=utf-8');
       res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=600');
       res.send(xml);

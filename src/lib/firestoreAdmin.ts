@@ -16,7 +16,7 @@ import type { User } from 'firebase/auth';
 import { db, getClientAuth, handleFirestoreError, OperationType } from './firebase';
 import { sanitizeEditorialHtml } from './sanitize';
 import { buildSlug, calculateReadingTime } from './seo';
-import { SEED_CATALOG } from './seedData';
+import { SEED_CATALOG, SEED_SEO_CONFIG, SEED_SITE_SETTINGS } from './seedData';
 import type {
   Article,
   ArticleRevision,
@@ -26,6 +26,8 @@ import type {
   MediaAsset,
   NewsletterSubscriber,
   RedirectRule,
+  SeoConfig,
+  SiteSettings,
   Tag,
 } from '../types/publishing';
 
@@ -539,10 +541,92 @@ export async function publishStarterCatalogToFirestore(user: User): Promise<void
       updatedAt: serverTimestamp(),
     });
   }
+  batch.set(doc(db, 'site_settings', 'default'), {
+    siteName: SEED_SITE_SETTINGS.siteName,
+    tagline: SEED_SITE_SETTINGS.tagline,
+    publisherUrl: SEED_SITE_SETTINGS.publisherUrl,
+    logoUrl: SEED_SITE_SETTINGS.logoUrl,
+    defaultAuthorId: SEED_SITE_SETTINGS.defaultAuthorId,
+    postsPerPage: SEED_SITE_SETTINGS.postsPerPage,
+    ga4MeasurementId: SEED_SITE_SETTINGS.ga4MeasurementId,
+    gtmContainerId: SEED_SITE_SETTINGS.gtmContainerId,
+    gscVerificationToken: SEED_SITE_SETTINGS.gscVerificationToken,
+    consentRequired: SEED_SITE_SETTINGS.consentRequired,
+    consentBannerText: SEED_SITE_SETTINGS.consentBannerText,
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(doc(db, 'seo_config', 'default'), {
+    titleTemplate: SEED_SEO_CONFIG.titleTemplate,
+    defaultTitle: SEED_SEO_CONFIG.defaultTitle,
+    defaultDescription: SEED_SEO_CONFIG.defaultDescription,
+    defaultOgImage: SEED_SEO_CONFIG.defaultOgImage,
+    defaultRobots: SEED_SEO_CONFIG.defaultRobots,
+    twitterHandle: SEED_SEO_CONFIG.twitterHandle,
+    enableOrganizationSchema: SEED_SEO_CONFIG.enableOrganizationSchema,
+    enableWebsiteSchema: SEED_SEO_CONFIG.enableWebsiteSchema,
+    sitemapChangeFreq: SEED_SEO_CONFIG.sitemapChangeFreq,
+    updatedAt: serverTimestamp(),
+  });
   try {
     await batch.commit();
     await invalidateServerCache();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'starter-catalog-batch');
+  }
+}
+
+export async function saveSiteSettings(input: Omit<SiteSettings, 'id' | 'updatedAt'>): Promise<void> {
+  const ga4 = input.ga4MeasurementId.trim().toUpperCase();
+  const gtm = input.gtmContainerId.trim().toUpperCase();
+  const gsc = input.gscVerificationToken.trim();
+
+  if (ga4 && !/^G-[A-Z0-9]+$/.test(ga4)) {
+    throw new Error('GA4 Measurement ID must match format G-XXXXXXXXXX.');
+  }
+  if (gtm && !/^GTM-[A-Z0-9]+$/.test(gtm)) {
+    throw new Error('GTM Container ID must match format GTM-XXXXXXX.');
+  }
+  if (gsc && !/^[a-zA-Z0-9_-]+$/.test(gsc)) {
+    throw new Error('Google Search Console verification token may only contain letters, numbers, hyphens, and underscores.');
+  }
+
+  try {
+    await setDoc(doc(db, 'site_settings', 'default'), {
+      siteName: input.siteName.trim().slice(0, 100),
+      tagline: input.tagline.trim().slice(0, 200),
+      publisherUrl: input.publisherUrl.trim().slice(0, 1000),
+      logoUrl: input.logoUrl.trim().slice(0, 1000),
+      defaultAuthorId: input.defaultAuthorId.trim(),
+      postsPerPage: Math.min(50, Math.max(3, Number(input.postsPerPage) || 9)),
+      ga4MeasurementId: ga4.slice(0, 32),
+      gtmContainerId: gtm.slice(0, 32),
+      gscVerificationToken: gsc.slice(0, 128),
+      consentRequired: Boolean(input.consentRequired),
+      consentBannerText: input.consentBannerText.trim().slice(0, 400),
+      updatedAt: serverTimestamp(),
+    });
+    await invalidateServerCache();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'site_settings/default');
+  }
+}
+
+export async function saveSeoConfig(input: Omit<SeoConfig, 'id' | 'updatedAt'>): Promise<void> {
+  try {
+    await setDoc(doc(db, 'seo_config', 'default'), {
+      titleTemplate: input.titleTemplate.trim().slice(0, 120),
+      defaultTitle: input.defaultTitle.trim().slice(0, 140),
+      defaultDescription: input.defaultDescription.trim().slice(0, 300),
+      defaultOgImage: input.defaultOgImage.trim().slice(0, 1000),
+      defaultRobots: input.defaultRobots.trim().slice(0, 80),
+      twitterHandle: input.twitterHandle.trim().slice(0, 60),
+      enableOrganizationSchema: Boolean(input.enableOrganizationSchema),
+      enableWebsiteSchema: Boolean(input.enableWebsiteSchema),
+      sitemapChangeFreq: input.sitemapChangeFreq,
+      updatedAt: serverTimestamp(),
+    });
+    await invalidateServerCache();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'seo_config/default');
   }
 }

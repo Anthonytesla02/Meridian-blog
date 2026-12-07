@@ -180,6 +180,57 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidSiteSettings(data) {
+      return data.keys().hasAll([
+          'siteName', 'tagline', 'publisherUrl', 'logoUrl', 'defaultAuthorId',
+          'postsPerPage', 'ga4MeasurementId', 'gtmContainerId', 'gscVerificationToken',
+          'consentRequired', 'consentBannerText', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'siteName', 'tagline', 'publisherUrl', 'logoUrl', 'defaultAuthorId',
+          'postsPerPage', 'ga4MeasurementId', 'gtmContainerId', 'gscVerificationToken',
+          'consentRequired', 'consentBannerText', 'updatedAt'
+        ])
+        && data.siteName is string && data.siteName.size() >= 2 && data.siteName.size() <= 100
+        && data.tagline is string && data.tagline.size() >= 2 && data.tagline.size() <= 200
+        && isSafeUrl(data.publisherUrl)
+        && isSafeUrl(data.logoUrl)
+        && isValidId(data.defaultAuthorId)
+        && data.postsPerPage is number && data.postsPerPage >= 3 && data.postsPerPage <= 50
+        && data.ga4MeasurementId is string && data.ga4MeasurementId.size() <= 32
+        && (data.ga4MeasurementId == '' || data.ga4MeasurementId.matches('^G-[A-Z0-9]+$'))
+        && data.gtmContainerId is string && data.gtmContainerId.size() <= 32
+        && (data.gtmContainerId == '' || data.gtmContainerId.matches('^GTM-[A-Z0-9]+$'))
+        && data.gscVerificationToken is string && data.gscVerificationToken.size() <= 128
+        && (data.gscVerificationToken == '' || data.gscVerificationToken.matches('^[a-zA-Z0-9_\\-]+$'))
+        && data.consentRequired is bool
+        && data.consentBannerText is string && data.consentBannerText.size() >= 10 && data.consentBannerText.size() <= 400
+        && data.updatedAt == request.time;
+    }
+
+    function isValidSeoConfig(data) {
+      return data.keys().hasAll([
+          'titleTemplate', 'defaultTitle', 'defaultDescription', 'defaultOgImage',
+          'defaultRobots', 'twitterHandle', 'enableOrganizationSchema',
+          'enableWebsiteSchema', 'sitemapChangeFreq', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'titleTemplate', 'defaultTitle', 'defaultDescription', 'defaultOgImage',
+          'defaultRobots', 'twitterHandle', 'enableOrganizationSchema',
+          'enableWebsiteSchema', 'sitemapChangeFreq', 'updatedAt'
+        ])
+        && data.titleTemplate is string && data.titleTemplate.size() >= 3 && data.titleTemplate.size() <= 120
+        && data.defaultTitle is string && data.defaultTitle.size() >= 3 && data.defaultTitle.size() <= 140
+        && data.defaultDescription is string && data.defaultDescription.size() >= 10 && data.defaultDescription.size() <= 300
+        && isSafeUrl(data.defaultOgImage)
+        && data.defaultRobots is string && data.defaultRobots.size() >= 5 && data.defaultRobots.size() <= 80
+        && data.twitterHandle is string && data.twitterHandle.size() <= 60
+        && data.enableOrganizationSchema is bool
+        && data.enableWebsiteSchema is bool
+        && data.sitemapChangeFreq in ['hourly', 'daily', 'weekly', 'monthly']
+        && data.updatedAt == request.time;
+    }
+
     // --- Collection Rules ---
 
     match /articles/{articleId} {
@@ -358,6 +409,20 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'role']);
       allow delete: if isBootstrappedOwner() && isValidId(uid);
+    }
+
+    match /site_settings/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create, update: if isAdmin() && isValidId(docId) && isValidSiteSettings(incoming());
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /seo_config/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create, update: if isAdmin() && isValidId(docId) && isValidSeoConfig(incoming());
+      allow delete: if isAdmin() && isValidId(docId);
     }
   }
 }
