@@ -1,0 +1,6 @@
+{
+  "name": "Meridian Review",
+  "description": "Independent editorial publishing platform covering technology, civic policy, energy systems, and urban culture.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

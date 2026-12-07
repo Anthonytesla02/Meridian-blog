@@ -1,0 +1,363 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Hardened Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedOwner() {
+      return isSignedIn() && request.auth.token.email == 'marywayo70@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedOwner() || (
+        isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidSlug(s) {
+      return s is string && s.size() >= 2 && s.size() <= 120 && s.matches('^[a-z0-9]+(?:-[a-z0-9]+)*$');
+    }
+
+    function isSafeUrl(u) {
+      return u is string && u.size() <= 1000 && (u == '' || u.matches('^(/|https?://).*$'));
+    }
+
+    function isValidBoundedStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 240));
+    }
+
+    // --- Entity Validation Blueprints (Pillar 2) ---
+    function isValidArticle(data) {
+      return data.title is string && data.title.size() >= 3 && data.title.size() <= 180
+        && isValidSlug(data.slug)
+        && data.excerpt is string && data.excerpt.size() >= 10 && data.excerpt.size() <= 400
+        && data.contentHtml is string && data.contentHtml.size() >= 20 && data.contentHtml.size() <= 120000
+        && data.status in ['draft', 'scheduled', 'published']
+        && data.featured is bool
+        && isValidSlug(data.categorySlug)
+        && data.categoryName is string && data.categoryName.size() >= 2 && data.categoryName.size() <= 80
+        && isValidBoundedStringList(data.tagSlugs, 10)
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 100
+        && isValidSlug(data.authorSlug)
+        && isSafeUrl(data.featuredImageUrl)
+        && (!('featuredImageWebpUrl' in data) || isSafeUrl(data.featuredImageWebpUrl))
+        && (!('featuredImageAvifUrl' in data) || isSafeUrl(data.featuredImageAvifUrl))
+        && data.featuredImageAlt is string && data.featuredImageAlt.size() <= 220
+        && (!('featuredImageCaption' in data) || (data.featuredImageCaption is string && data.featuredImageCaption.size() <= 300))
+        && data.seoTitle is string && data.seoTitle.size() <= 120
+        && data.seoDescription is string && data.seoDescription.size() <= 260
+        && (!('canonicalUrl' in data) || isSafeUrl(data.canonicalUrl))
+        && data.noIndex is bool
+        && isValidBoundedStringList(data.internalLinks, 20)
+        && data.readingTimeMinutes is number && data.readingTimeMinutes >= 1 && data.readingTimeMinutes <= 180
+        && (!('publishedAt' in data) || (data.publishedAt is string && data.publishedAt.size() <= 40))
+        && (!('scheduledFor' in data) || (data.scheduledFor is string && data.scheduledFor.size() <= 40))
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidArticleRevision(data, parentArticleId) {
+      return data.articleId == parentArticleId
+        && isValidId(data.articleId)
+        && data.versionNumber is number && data.versionNumber >= 1
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 180
+        && data.excerpt is string && data.excerpt.size() >= 10 && data.excerpt.size() <= 400
+        && data.contentHtml is string && data.contentHtml.size() >= 20 && data.contentHtml.size() <= 120000
+        && (!('seoTitle' in data) || (data.seoTitle is string && data.seoTitle.size() <= 120))
+        && (!('seoDescription' in data) || (data.seoDescription is string && data.seoDescription.size() <= 260))
+        && data.status in ['draft', 'scheduled', 'published']
+        && data.editorUid == request.auth.uid
+        && data.editorName is string && data.editorName.size() >= 1 && data.editorName.size() <= 100
+        && data.changeSummary is string && data.changeSummary.size() <= 240
+        && data.createdAt == request.time;
+    }
+
+    function isValidCategory(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && isValidSlug(data.slug)
+        && data.description is string && data.description.size() >= 5 && data.description.size() <= 300
+        && data.seoTitle is string && data.seoTitle.size() <= 120
+        && data.seoDescription is string && data.seoDescription.size() <= 260
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTag(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 60
+        && isValidSlug(data.slug)
+        && (!('description' in data) || (data.description is string && data.description.size() <= 240))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuthor(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && isValidSlug(data.slug)
+        && data.role is string && data.role.size() >= 2 && data.role.size() <= 100
+        && data.bio is string && data.bio.size() >= 10 && data.bio.size() <= 800
+        && isSafeUrl(data.avatarUrl)
+        && data.avatarAlt is string && data.avatarAlt.size() <= 200
+        && (!('expertise' in data) || (data.expertise is string && data.expertise.size() <= 200))
+        && (!('socialX' in data) || isSafeUrl(data.socialX))
+        && (!('socialLinkedin' in data) || isSafeUrl(data.socialLinkedin))
+        && (!('websiteUrl' in data) || isSafeUrl(data.websiteUrl))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRedirect(data) {
+      return data.sourcePath is string && data.sourcePath.size() >= 2 && data.sourcePath.size() <= 240 && data.sourcePath.matches('^/.*$')
+        && isSafeUrl(data.targetPath) && data.targetPath.size() >= 1
+        && data.statusCode in [301, 302]
+        && data.active is bool
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 240))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMedia(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 120
+        && isSafeUrl(data.url) && data.url.size() >= 2
+        && (!('webpUrl' in data) || isSafeUrl(data.webpUrl))
+        && (!('avifUrl' in data) || isSafeUrl(data.avifUrl))
+        && data.alt is string && data.alt.size() >= 2 && data.alt.size() <= 220
+        && data.width is number && data.width >= 1 && data.width <= 12000
+        && data.height is number && data.height >= 1 && data.height <= 12000
+        && data.mimeType is string && data.mimeType.size() <= 80
+        && data.sizeBytes is number && data.sizeBytes >= 1 && data.sizeBytes <= 10485760
+        && data.uploadedByUid == request.auth.uid
+        && data.createdAt == request.time;
+    }
+
+    function isValidSubscriber(data) {
+      return data.keys().hasAll(['email', 'sourcePage', 'createdAt'])
+        && data.keys().hasOnly(['email', 'sourcePage', 'createdAt'])
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+        && data.sourcePage is string && data.sourcePage.size() >= 1 && data.sourcePage.size() <= 160
+        && data.createdAt == request.time;
+    }
+
+    function isValidContactMessage(data) {
+      return data.keys().hasAll(['name', 'email', 'topic', 'message', 'createdAt'])
+        && data.keys().hasOnly(['name', 'email', 'topic', 'message', 'createdAt'])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+        && data.topic is string && data.topic.size() >= 2 && data.topic.size() <= 80
+        && data.message is string && data.message.size() >= 10 && data.message.size() <= 2000
+        && data.createdAt == request.time;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'displayName', 'role', 'createdAt'])
+        && data.keys().hasOnly(['email', 'displayName', 'role', 'createdAt'])
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 100
+        && data.role in ['admin', 'editor']
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    match /articles/{articleId} {
+      allow get: if isValidId(articleId) && ((resource != null && existing().status == 'published') || isAdmin());
+      allow list: if resource.data.status == 'published' || isAdmin();
+      allow create: if isAdmin()
+        && isValidId(articleId)
+        && isValidArticle(incoming())
+        && incoming().keys().hasAll([
+          'title', 'slug', 'excerpt', 'contentHtml', 'status', 'featured',
+          'categorySlug', 'categoryName', 'tagSlugs', 'authorId', 'authorName',
+          'authorSlug', 'featuredImageUrl', 'featuredImageAlt', 'seoTitle',
+          'seoDescription', 'noIndex', 'internalLinks', 'readingTimeMinutes',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'title', 'slug', 'excerpt', 'contentHtml', 'status', 'featured',
+          'categorySlug', 'categoryName', 'tagSlugs', 'authorId', 'authorName',
+          'authorSlug', 'featuredImageUrl', 'featuredImageWebpUrl', 'featuredImageAvifUrl',
+          'featuredImageAlt', 'featuredImageCaption', 'seoTitle', 'seoDescription',
+          'canonicalUrl', 'noIndex', 'internalLinks', 'readingTimeMinutes',
+          'publishedAt', 'scheduledFor', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(articleId)
+        && isValidArticle(incoming())
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'slug', 'excerpt', 'contentHtml', 'status', 'featured',
+          'categorySlug', 'categoryName', 'tagSlugs', 'authorId', 'authorName',
+          'authorSlug', 'featuredImageUrl', 'featuredImageWebpUrl', 'featuredImageAvifUrl',
+          'featuredImageAlt', 'featuredImageCaption', 'seoTitle', 'seoDescription',
+          'canonicalUrl', 'noIndex', 'internalLinks', 'readingTimeMinutes',
+          'publishedAt', 'scheduledFor', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(articleId);
+
+      // Master Gate: Revisions require parent article existence
+      match /revisions/{revisionId} {
+        allow get: if isAdmin() && isValidId(articleId) && isValidId(revisionId);
+        allow list: if isAdmin() && isValidId(articleId);
+        allow create: if isAdmin()
+          && isValidId(articleId)
+          && isValidId(revisionId)
+          && exists(/databases/$(database)/documents/articles/$(articleId))
+          && isValidArticleRevision(incoming(), articleId)
+          && incoming().keys().hasAll([
+            'articleId', 'versionNumber', 'title', 'excerpt', 'contentHtml',
+            'status', 'editorUid', 'editorName', 'changeSummary', 'createdAt'
+          ])
+          && incoming().keys().hasOnly([
+            'articleId', 'versionNumber', 'title', 'excerpt', 'contentHtml',
+            'seoTitle', 'seoDescription', 'status', 'editorUid', 'editorName',
+            'changeSummary', 'createdAt'
+          ]);
+        allow update, delete: if false;
+      }
+    }
+
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(categoryId)
+        && isValidCategory(incoming())
+        && incoming().keys().hasAll(['name', 'slug', 'description', 'seoTitle', 'seoDescription', 'sortOrder', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['name', 'slug', 'description', 'seoTitle', 'seoDescription', 'sortOrder', 'createdAt', 'updatedAt'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(categoryId)
+        && isValidCategory(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'slug', 'description', 'seoTitle', 'seoDescription', 'sortOrder', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(categoryId);
+    }
+
+    match /tags/{tagId} {
+      allow get: if isValidId(tagId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(tagId)
+        && isValidTag(incoming())
+        && incoming().keys().hasAll(['name', 'slug', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['name', 'slug', 'description', 'createdAt', 'updatedAt'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(tagId)
+        && isValidTag(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'slug', 'description', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(tagId);
+    }
+
+    match /authors/{authorId} {
+      allow get: if isValidId(authorId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(authorId)
+        && isValidAuthor(incoming())
+        && incoming().keys().hasAll(['name', 'slug', 'role', 'bio', 'avatarUrl', 'avatarAlt', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['name', 'slug', 'role', 'bio', 'avatarUrl', 'avatarAlt', 'expertise', 'socialX', 'socialLinkedin', 'websiteUrl', 'createdAt', 'updatedAt'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(authorId)
+        && isValidAuthor(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'slug', 'role', 'bio', 'avatarUrl', 'avatarAlt', 'expertise', 'socialX', 'socialLinkedin', 'websiteUrl', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(authorId);
+    }
+
+    match /redirects/{redirectId} {
+      allow get: if isValidId(redirectId);
+      allow list: if resource.data.active == true || isAdmin();
+      allow create: if isAdmin()
+        && isValidId(redirectId)
+        && isValidRedirect(incoming())
+        && incoming().keys().hasAll(['sourcePath', 'targetPath', 'statusCode', 'active', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['sourcePath', 'targetPath', 'statusCode', 'active', 'notes', 'createdAt', 'updatedAt'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(redirectId)
+        && isValidRedirect(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['sourcePath', 'targetPath', 'statusCode', 'active', 'notes', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(redirectId);
+    }
+
+    match /media/{mediaId} {
+      allow get: if isAdmin() && isValidId(mediaId);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(mediaId)
+        && isValidMedia(incoming())
+        && incoming().keys().hasAll(['title', 'url', 'alt', 'width', 'height', 'mimeType', 'sizeBytes', 'uploadedByUid', 'createdAt'])
+        && incoming().keys().hasOnly(['title', 'url', 'webpUrl', 'avifUrl', 'alt', 'width', 'height', 'mimeType', 'sizeBytes', 'uploadedByUid', 'createdAt']);
+      allow update, delete: if isAdmin() && isValidId(mediaId);
+    }
+
+    match /newsletter_subscribers/{subscriberId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(subscriberId) && isValidSubscriber(incoming());
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(subscriberId);
+    }
+
+    match /contact_messages/{messageId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(messageId) && isValidContactMessage(incoming());
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(messageId);
+    }
+
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(uid)
+        && isValidAdminUser(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(uid)
+        && isValidAdminUser(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'role']);
+      allow delete: if isBootstrappedOwner() && isValidId(uid);
+    }
+  }
+}

@@ -1,0 +1,255 @@
+{
+  "entities": {
+    "Article": {
+      "title": "Article",
+      "description": "A published, scheduled, or draft editorial article with SEO metadata and internal links.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 120, "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+        "excerpt": { "type": "string", "minLength": 10, "maxLength": 400 },
+        "contentHtml": { "type": "string", "minLength": 20, "maxLength": 120000 },
+        "status": { "type": "string", "enum": ["draft", "scheduled", "published"] },
+        "featured": { "type": "boolean" },
+        "categorySlug": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+        "categoryName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "tagSlugs": { "type": "array" },
+        "authorId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "authorSlug": { "type": "string", "minLength": 2, "maxLength": 100, "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+        "featuredImageUrl": { "type": "string", "maxLength": 1000 },
+        "featuredImageWebpUrl": { "type": "string", "maxLength": 1000 },
+        "featuredImageAvifUrl": { "type": "string", "maxLength": 1000 },
+        "featuredImageAlt": { "type": "string", "maxLength": 220 },
+        "featuredImageCaption": { "type": "string", "maxLength": 300 },
+        "seoTitle": { "type": "string", "maxLength": 120 },
+        "seoDescription": { "type": "string", "maxLength": 260 },
+        "canonicalUrl": { "type": "string", "maxLength": 500 },
+        "noIndex": { "type": "boolean" },
+        "internalLinks": { "type": "array" },
+        "readingTimeMinutes": { "type": "number" },
+        "publishedAt": { "type": "string", "maxLength": 40 },
+        "scheduledFor": { "type": "string", "maxLength": 40 },
+        "createdByUid": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "slug",
+        "excerpt",
+        "contentHtml",
+        "status",
+        "featured",
+        "categorySlug",
+        "categoryName",
+        "tagSlugs",
+        "authorId",
+        "authorName",
+        "authorSlug",
+        "featuredImageUrl",
+        "featuredImageAlt",
+        "seoTitle",
+        "seoDescription",
+        "noIndex",
+        "internalLinks",
+        "readingTimeMinutes",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ArticleRevision": {
+      "title": "ArticleRevision",
+      "description": "Immutable editorial revision snapshot stored beneath an article.",
+      "type": "object",
+      "properties": {
+        "articleId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "versionNumber": { "type": "number" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "excerpt": { "type": "string", "minLength": 10, "maxLength": 400 },
+        "contentHtml": { "type": "string", "minLength": 20, "maxLength": 120000 },
+        "seoTitle": { "type": "string", "maxLength": 120 },
+        "seoDescription": { "type": "string", "maxLength": 260 },
+        "status": { "type": "string", "enum": ["draft", "scheduled", "published"] },
+        "editorUid": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "editorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "changeSummary": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "articleId",
+        "versionNumber",
+        "title",
+        "excerpt",
+        "contentHtml",
+        "status",
+        "editorUid",
+        "editorName",
+        "changeSummary",
+        "createdAt"
+      ]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Editorial section category with dedicated SEO metadata.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+        "description": { "type": "string", "minLength": 5, "maxLength": 300 },
+        "seoTitle": { "type": "string", "maxLength": 120 },
+        "seoDescription": { "type": "string", "maxLength": 260 },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "slug", "description", "seoTitle", "seoDescription", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "Tag": {
+      "title": "Tag",
+      "description": "Topic tag attached to articles.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 60, "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+        "description": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "slug", "createdAt", "updatedAt"]
+    },
+    "Author": {
+      "title": "Author",
+      "description": "Public journalist/author profile without private PII.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 100, "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+        "role": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "bio": { "type": "string", "minLength": 10, "maxLength": 800 },
+        "avatarUrl": { "type": "string", "maxLength": 1000 },
+        "avatarAlt": { "type": "string", "maxLength": 200 },
+        "expertise": { "type": "string", "maxLength": 200 },
+        "socialX": { "type": "string", "maxLength": 200 },
+        "socialLinkedin": { "type": "string", "maxLength": 200 },
+        "websiteUrl": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "slug", "role", "bio", "avatarUrl", "avatarAlt", "createdAt", "updatedAt"]
+    },
+    "RedirectRule": {
+      "title": "RedirectRule",
+      "description": "HTTP 301/302 URL redirect rule managed by editors.",
+      "type": "object",
+      "properties": {
+        "sourcePath": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "targetPath": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "statusCode": { "type": "number" },
+        "active": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sourcePath", "targetPath", "statusCode", "active", "createdAt", "updatedAt"]
+    },
+    "MediaAsset": {
+      "title": "MediaAsset",
+      "description": "Uploaded editorial image asset with WebP/AVIF URLs and alt metadata.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "url": { "type": "string", "minLength": 2, "maxLength": 1000 },
+        "webpUrl": { "type": "string", "maxLength": 1000 },
+        "avifUrl": { "type": "string", "maxLength": 1000 },
+        "alt": { "type": "string", "minLength": 2, "maxLength": 220 },
+        "width": { "type": "number" },
+        "height": { "type": "number" },
+        "mimeType": { "type": "string", "maxLength": 80 },
+        "sizeBytes": { "type": "number" },
+        "uploadedByUid": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "url", "alt", "width", "height", "mimeType", "sizeBytes", "uploadedByUid", "createdAt"]
+    },
+    "NewsletterSubscriber": {
+      "title": "NewsletterSubscriber",
+      "description": "Private subscriber record isolated from public reads.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "sourcePage": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "sourcePage", "createdAt"]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Private editorial inquiry or reader submission isolated from public reads.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "email": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "topic": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "message": { "type": "string", "minLength": 10, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "topic", "message", "createdAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Verified administrator record for role-based access control.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "role": { "type": "string", "enum": ["admin", "editor"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "displayName", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/articles/{articleId}": {
+      "schema": { "$ref": "#/entities/Article" },
+      "description": "Published, scheduled, and draft editorial articles."
+    },
+    "/articles/{articleId}/revisions/{revisionId}": {
+      "schema": { "$ref": "#/entities/ArticleRevision" },
+      "description": "Editorial revision snapshots for each article."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Editorial section categories."
+    },
+    "/tags/{tagId}": {
+      "schema": { "$ref": "#/entities/Tag" },
+      "description": "Editorial topic tags."
+    },
+    "/authors/{authorId}": {
+      "schema": { "$ref": "#/entities/Author" },
+      "description": "Public journalist and author profiles."
+    },
+    "/redirects/{redirectId}": {
+      "schema": { "$ref": "#/entities/RedirectRule" },
+      "description": "Active URL redirect rules."
+    },
+    "/media/{mediaId}": {
+      "schema": { "$ref": "#/entities/MediaAsset" },
+      "description": "Editorial image library entries."
+    },
+    "/newsletter_subscribers/{subscriberId}": {
+      "schema": { "$ref": "#/entities/NewsletterSubscriber" },
+      "description": "Newsletter subscription emails (PII protected)."
+    },
+    "/contact_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ContactMessage" },
+      "description": "Reader contact submissions (PII protected)."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized editorial administrators."
+    }
+  }
+}
